@@ -60,7 +60,7 @@ public sealed class SwapJournal(string file)
             return JsonSerializer.Deserialize<SwapRecord>(File.ReadAllBytes(file)) is { } r && r.IsSane() ? (JournalState.Good, r) : (JournalState.Damaged, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (JournalState.InUse, null); }
-        catch (Exception e) when (e is JsonException or NotSupportedException) { return (JournalState.Damaged, null); }
+        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException) { return (JournalState.Damaged, null); }
     }
 
     public bool Delete()

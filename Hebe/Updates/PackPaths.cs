@@ -10,7 +10,7 @@ public static partial class PackPaths
 
     /// <summary>Whether this is the plain name of a folder in root, by Windows' own reading: "..", "x\\y", "C:x" and "x." are not.</summary>
     public static bool IsFolderIn(string root, string name) =>
-        name.Length > 0 && name != Workspace.FolderName && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+        name.Length > 0 && !name.Equals(Workspace.FolderName, StringComparison.OrdinalIgnoreCase) && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
         && Path.GetFullPath(Path.Combine(root, name)) == Path.Combine(Path.GetFullPath(root), name);
 
     /// <summary>The path with backslashes, or null when it could leave the folder or mean something else to Windows.</summary>

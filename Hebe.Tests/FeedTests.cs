@@ -137,20 +137,24 @@ public class FeedTests
     }
 
     [Fact]
-    public void MatchingAWholeLibrary_FitsInAFrame()
+    public void MatchingTime_DoesNotGrowWithTheFeed()
     {
-        var mods = new JsonArray();
-        for (int i = 0; i < 1500; i++) mods.Add(Mod($"m-{i}", $"M {i}", $"M {i} - by Solona"));
-        var root = new JsonObject { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = mods, ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
-        var feed = SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
-        var library = Enumerable.Range(0, 2000).Select(i => new InstalledMod($"f{i}", $"M {i} - by Solona", "Solona", "1", "")).ToList();
-        double best = double.MaxValue;
-        for (int round = 0; round < 10; round++)   // the best of ten, so a busy machine doesn't fail it
+        var library = Enumerable.Range(0, 2000).Select(i => new InstalledMod($"f{i}", $"M {i % 100} - by Solona", "Solona", "1", "")).ToList();
+        SolonaFeed Of(int count)
+        {
+            var mods = new JsonArray();
+            for (int i = 0; i < count; i++) mods.Add(Mod($"m-{i}", $"M {i}", $"M {i} - by Solona"));
+            var root = new JsonObject { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = mods, ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
+            return SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
+        }
+        double Best(SolonaFeed feed) => Enumerable.Range(0, 10).Min(_ =>
         {
             var time = System.Diagnostics.Stopwatch.StartNew();
-            Assert.Equal(1500, library.Count(m => feed.Match(m, null) is MatchResult.Suggest));
-            best = Math.Min(best, time.Elapsed.TotalMilliseconds);
-        }
-        Assert.True(best < 8, $"{best:0.0} ms");
+            Assert.All(library, m => Assert.IsType<MatchResult.Suggest>(feed.Match(m, null)));
+            return time.Elapsed.TotalMilliseconds;
+        });
+        SolonaFeed small = Of(100), large = Of(5000);
+        Best(small);   // warm
+        Assert.InRange(Best(large), 0, Best(small) * 8);   // a search would take about 50 times as long
     }
 }

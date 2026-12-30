@@ -721,4 +721,58 @@ public class ModSwapTests
         w.Swap.Close();
         Assert.False(w.Journal.Exists);
     }
+
+    [Theory] // [AC-hebe-core-4] [EDGE-hebe-core-46]
+    [InlineData("ListPlace")]
+    [InlineData("SetListPlace")]
+    [InlineData("Collections")]
+    public void ListPlace_ComesBackAfterAFailedAnswer(string call)
+    {
+        using var w = new World();
+        w.Sim.SetListPlace(Folder, "Dresses/Iris - by Solona");
+        w.StopAt = "added";
+        Assert.Throws<SwapStopped>(() => w.Start());
+        w.StopAt = null;
+        w.Journal.Save(w.Journal.Load().Record! with { Stage = SwapStage.Swapped });
+        w.Sim.SetListPlace(Folder, "elsewhere");
+        w.Sim.Throws.Add(call);
+        w.Swap = w.Make();
+        w.Swap.Recover();
+        w.Run(5);
+        w.Sim.Throws.Clear();
+        w.Run();
+        Assert.Equal("Dresses/Iris - by Solona", w.Sim.ListPlace(Folder));
+        w.AssertNew();
+        Assert.False(w.Swap.Busy);
+    }
+
+    [Fact]
+    public void JournalLockedAtStart_SaysSoOnce()
+    {
+        using var w = new World();
+        Until(w, "swapped");
+        w.Said.Clear();
+        w.Swap = w.Make();
+        using (new FileStream(w.Temp[@"config\journal.json"], FileMode.Open, FileAccess.Read, FileShare.None))
+            for (int i = 0; i < 60; i++) Assert.False(w.Swap.Recover());
+        Assert.Equal(["stuck"], w.Said);
+    }
+
+    [Theory]
+    [InlineData(".HEBE")]
+    [InlineData("..")]
+    [InlineData("a\\b")]
+    [InlineData("C:x")]
+    [InlineData("x.")]
+    [InlineData("")]
+    public void FolderNames_ThatLeadElsewhere(string name) => Assert.False(PackPaths.IsFolderIn(@"C:\mods", name));
+
+    [Fact] // [EDGE-hebe-core-42]
+    public void JournalWithAnImpossiblePath_IsDamaged()
+    {
+        using var w = new World();
+        Until(w, "swapped");
+        w.Journal.Save(w.Journal.Load().Record! with { ModRoot = "C:\\mods\0" });
+        Assert.Equal(JournalState.Damaged, w.Journal.Load().State);
+    }
 }

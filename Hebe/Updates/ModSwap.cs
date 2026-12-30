@@ -355,8 +355,12 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         string folder = record!.Folder;
         if (!placed && record.ListPath.Length > 0)
         {
-            placed = true;
-            if (RestoreListPlace(folder)) yield return true;
+            // a refused name is final, but when Penumbra didn't answer the place is tried again
+            silent = false;
+            bool moved = RestoreListPlace(folder);
+            placed = !silent;
+            unanswered |= silent;
+            if (moved) yield return true;
         }
         if (record.Collections.Count == 0) yield break;
         List<ModGroup> groups;

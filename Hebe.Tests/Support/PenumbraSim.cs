@@ -128,6 +128,7 @@ internal sealed class PenumbraSim(string root) : IPenumbra
 
     public bool SetListPlace(string folder, string path)
     {
+        Check("SetListPlace");
         Writes.Add($"place {folder} {path}");
         if (mods.Any(m => m.Key != folder && m.Value.Place == path)) return false;
         mods[folder].Place = path;
