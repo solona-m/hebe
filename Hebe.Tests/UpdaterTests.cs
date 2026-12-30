@@ -1,0 +1,583 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Hebe.Gui;
+using Hebe.Sources;
+using Hebe.Tests.Support;
+using Hebe.Updates;
+using Xunit;
+
+namespace Hebe.Tests;
+
+/// <summary>End to end: the real updater, source, files and zips, with a pretend solona.art, Penumbra and clock.</summary>
+public class UpdaterTests
+{
+    private const string Iris = "Iris - by Solona";
+
+    private sealed class Notices : INotices
+    {
+        public readonly List<string> Said = [];
+        public void Updated(IReadOnlyList<(string Folder, string Name)> mods) => Said.Add("updated " + string.Join(",", mods.Select(m => m.Name)));
+        public void Available(IReadOnlyList<(string Folder, string Name)> mods) => Said.Add("available " + string.Join(",", mods.Select(m => m.Name)));
+        public void Problem(string text, string? folder) => Said.Add("problem " + text);
+    }
+
+    private sealed class Site : IDisposable
+    {
+        public readonly TempFolder Temp = new();
+        public readonly JsonObject Feed = new() { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = new JsonArray(), ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
+        public readonly Dictionary<string, byte[]> Packs = [];
+        public readonly FakeHttp Http;
+        public PenumbraSim Sim;
+        public Configuration Config = new();
+        public readonly Notices Notices = new();
+        public Updater Updater = null!;
+        public ModSwap Swap = null!;
+        public DateTime Now = new(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        public string? NotNow;
+        public bool FeedDown, LoggedIn = true;
+        public Action? DuringDownload;
+        public readonly List<string> Log = [];
+        public long Free = long.MaxValue;
+        public UpdateMode? OtherDefault;
+
+        private readonly List<Task> background = [];
+        private Task Background(Func<Task> work) { var t = work(); background.Add(t); return t; }
+
+        public string Mods => Temp["mods"];
+        public string ConfigFile => Temp[@"config\hebe.json"];
+
+        public Site()
+        {
+            Directory.CreateDirectory(Mods);
+            Sim = new PenumbraSim(Mods);
+            Http = new FakeHttp(Answer);
+        }
+
+        private HttpResponseMessage Answer(HttpRequestMessage r)
+        {
+            if (r.RequestUri!.AbsolutePath == "/updates.json")
+            {
+                if (FeedDown) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                var body = Encoding.UTF8.GetBytes(Feed.ToJsonString());
+                var tag = $"\"{PackBuilder.Sha(body)}\"";
+                if (r.Headers.IfNoneMatch.Any(t => t.Tag == tag)) return new HttpResponseMessage(HttpStatusCode.NotModified);
+                var ok = FakeHttp.Bytes(body);
+                ok.Headers.ETag = new(tag);
+                return ok;
+            }
+            DuringDownload?.Invoke();
+            return Packs.TryGetValue(r.RequestUri.Segments[^1], out var pack) ? FakeHttp.Bytes(pack) : new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        public Site Publish(string slug, PackBuilder pack, string? version = null, bool auto = true)
+        {
+            var zip = pack.Zip();
+            Packs[slug] = zip;
+            var list = Feed["mods"]!.AsArray();
+            foreach (var old in list.Where(m => m!["slug"]!.GetValue<string>() == slug).ToList()) list.Remove(old);
+            list.Add(FeedTests.Mod(slug, pack.Name.Replace(" - by Solona", ""), auto ? pack.Name : "", auto ? pack.Author : "", auto ? version ?? pack.Version : "", PackBuilder.Sha(zip), auto, zip.Length));
+            return this;
+        }
+
+        public Site Install(PackBuilder pack, string? folder = null)
+        {
+            folder ??= pack.Name;
+            pack.Folder(Path.Combine(Mods, folder));
+            Sim.Add(folder);
+            return this;
+        }
+
+        public Site Begin()
+        {
+            var journal = new SwapJournal(Temp[@"config\journal.json"]);
+            Swap = new ModSwap(Sim, journal, () => Now, Log.Add, _ => { });
+            IUpdateSource source = new SolonaArtSource(new HttpFetcher(Http));
+            if (OtherDefault is { } d) source = new OtherSource(source, d);
+            Updater = new Updater(Sim, source, Config, ConfigFile, Swap, Notices,
+                                  new UpdaterEnvironment(() => Now, Background, () => LoggedIn, () => NotNow, _ => Free, Log.Add));
+            Sim.Deleted += Updater.ModDeleted;
+            Sim.Added += Updater.ModAdded;
+            return this;
+        }
+
+        public Site Run(double seconds = 20) { for (int i = 0; i < seconds * 4; i++) { Updater.Tick(); Task.WaitAll(background.ToArray()); background.Clear(); Now = Now.AddMilliseconds(250); } return this; }
+        public Site Later(TimeSpan t) { Now += t; return Run(); }
+        public string VersionOf(string folder = Iris) => PackMeta.OfFolder(Path.Combine(Mods, folder))!.Version;
+        public ModView? View(string folder = Iris) => Updater.ViewOf(folder);
+        public int Downloads => Http.Addresses.Count(a => a.Contains("/dl/"));
+        public Site Restart() { Updater.Dispose(); Sim = Sim.Restart(); Config = Configuration.Load(ConfigFile, ["solona.art"], _ => { }); Http.Requests.Clear(); return Begin(); }
+        public void Dispose() { Updater?.Dispose(); Sim.LetGo(); Temp.Dispose(); }
+    }
+
+    private sealed class OtherSource(IUpdateSource real, UpdateMode mode) : IUpdateSource
+    {
+        public string Id => "other";
+        public string DisplayName => "other";
+        public UpdateMode DefaultMode => mode;
+        public Task Refresh(CancellationToken ct) => real.Refresh(ct);
+        public MatchResult Match(InstalledMod mod, string? key) => real.Match(mod, key);
+        public Task Download(Offer o, string f, IProgress<double>? p, CancellationToken ct) => real.Download(o, f, p, ct);
+    }
+
+    private static PackBuilder V1(string name = Iris, string site = "https://solona.art/mods/iris/") => new PackBuilder { Name = name, Website = site }.Group("Size", "Single", 0, "Small", "Large").File("a.txt", "1");
+    private static PackBuilder V2(string name = Iris, string site = "https://solona.art/mods/iris/") => new PackBuilder { Name = name, Website = site, Version = "2.0.0" }.Group("Size", "Single", 0, "Tiny", "Small", "Large").File("a.txt", "2");
+
+    [Fact] // [AC-hebe-core-1]
+    public void FreshInstall_UpdatesByItself()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1()).Begin();
+        s.Sim.Choose(s.Sim.A, Iris, true, 3, ("Size", ["Large"]));
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+        Assert.Equal("on 3 Size=Large", s.Sim.Describe(s.Sim.A, Iris));
+        Assert.Equal(["updated Iris - by Solona"], s.Notices.Said);
+        Assert.Equal("Hebe: up to date (2.0.0)", s.View()!.Text);
+        Assert.True(s.View()!.CanReinstall);
+        Assert.Equal(["https://solona.art/updates.json", "https://solona.art/dl/iris?update=1"], s.Http.Addresses);
+        Assert.Equal([Iris], Directory.EnumerateFileSystemEntries(s.Mods).Select(Path.GetFileName));   // .hebe is gone
+        Assert.Empty(Configuration.Load(s.ConfigFile, [], _ => { }).SourceModes);   // [AC-hebe-core-2] an unchosen default isn't written
+    }
+
+    [Fact] // [AC-hebe-core-1] [AC-hebe-core-2]
+    public void SolonaArt_DefaultMode_IsAutomatic() => Assert.Equal(UpdateMode.Automatic, new SolonaArtSource(new HttpFetcher(new FakeHttp(_ => new()))).DefaultMode);
+
+    [Fact] // [AC-hebe-core-2]
+    public void DefaultMode_ComesFromTheSource()
+    {
+        using var s = new Site { OtherDefault = UpdateMode.NotifyOnly }.Publish("iris", V2()).Install(V1()).Begin().Run();
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Equal(["available Iris"], s.Notices.Said);
+    }
+
+    [Fact] // [AC-hebe-core-3]
+    public void NotifyOnly_DownloadsNothingUntilUpdate()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.Config.SourceModes["solona.art"] = UpdateMode.NotifyOnly;
+        s.Begin().Run().Later(TimeSpan.FromHours(5));
+        Assert.Equal(0, s.Downloads);
+        Assert.Equal(["available Iris"], s.Notices.Said);   // once, not at every check
+        Assert.Equal("Hebe: 2.0.0 is available", s.View()!.Text);
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [AC-hebe-core-2]
+    public void OneModsChoice_WinsOverTheSource()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.Config.Mods[Iris] = new ModRecord { Choice = UpdateMode.Never };
+        s.Begin().Run();
+        Assert.Equal(0, s.Downloads);
+        Assert.Empty(s.Notices.Said);
+        Assert.True(s.View()!.CanUpdate);
+        s.Updater.Choose(Iris, null);
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Theory] // [AC-hebe-core-7]
+    [InlineData("size")]
+    [InlineData("hash")]
+    [InlineData("pack")]
+    [InlineData("missing")]
+    public void NothingTouchedBeforeChecksPass(string wrong)
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        var entry = s.Feed["mods"]![0]!;
+        if (wrong == "size") entry["size"] = 5;
+        if (wrong == "hash") entry["sha256"] = FeedTests.Sha1;
+        if (wrong == "missing") s.Packs.Clear();
+        if (wrong == "pack")
+        {
+            s.Packs["iris"] = [1, 2, 3];
+            (entry["size"], entry["sha256"]) = (3, PackBuilder.Sha([1, 2, 3]));
+        }
+        s.Begin().Run();
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Empty(s.Sim.Writes);
+        Assert.Single(s.Sim.Events);   // only the test's own Add
+        Assert.StartsWith("Hebe: the update didn't work: ", s.View()!.Text);
+    }
+
+    [Fact] // [EDGE-hebe-core-13]
+    public void Mismatch_OrNotFound_OncePerDay()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        var pack = s.Packs["iris"];
+        s.Packs.Clear();
+        s.Begin().Run().Later(TimeSpan.FromHours(5)).Later(TimeSpan.FromHours(5));
+        Assert.Equal(1, s.Downloads);
+        Assert.False(s.View()!.CanUpdate);
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Equal(1, s.Downloads);
+        s.Restart().Run();
+        Assert.Equal(0, s.Downloads);
+        s.Packs["iris"] = pack;
+        s.Later(TimeSpan.FromHours(15));
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [AC-hebe-core-1] rule 7
+    public void StoredHash_MovesOnInstallAndReinstall_NotOnPoll()
+    {
+        using var s = new Site().Publish("iris", V1()).Install(V1()).Begin().Run();
+        string first = s.Config.Mods[Iris].BaselineSha!;
+        var changed = V1().File("extra.txt", "same version, new file");
+        s.Config.Mods[Iris].Choice = UpdateMode.Never;
+        s.Publish("iris", changed).Later(TimeSpan.FromHours(5));
+        Assert.Equal(first, s.Config.Mods[Iris].BaselineSha);
+        Assert.Equal("Hebe: a new version is available", s.View()!.Text);
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Equal(PackBuilder.Sha(s.Packs["iris"]), s.Config.Mods[Iris].BaselineSha);
+        File.WriteAllText(Path.Combine(s.Mods, Iris, "a.txt"), "edited");
+        s.Updater.Update(Iris);   // Reinstall is the same button
+        s.Run();
+        Assert.Equal("1", File.ReadAllText(Path.Combine(s.Mods, Iris, "a.txt")));
+    }
+
+    [Fact] // [EDGE-hebe-core-9]
+    public void PackWithALowerVersionThanTheFeed_InstalledOnce()
+    {
+        using var s = new Site().Publish("iris", V2(), version: "3.0").Install(V1()).Begin().Run().Later(TimeSpan.FromHours(5)).Later(TimeSpan.FromHours(5));
+        Assert.Equal(1, s.Downloads);
+    }
+
+    [Fact] // [AC-hebe-core-9] rule 10
+    public void Polling_EveryFourHours_SendsIfNoneMatch()
+    {
+        using var s = new Site { LoggedIn = false }.Publish("iris", V1()).Install(V1()).Begin().Run();
+        Assert.Empty(s.Http.Requests);
+        s.LoggedIn = true;
+        s.Run().Later(TimeSpan.FromHours(3));
+        Assert.Single(s.Http.Requests);
+        s.Later(TimeSpan.FromHours(1));
+        Assert.Equal(2, s.Http.Requests.Count);
+        Assert.NotEmpty(s.Http.Requests[1].Headers.IfNoneMatch);
+        s.Updater.CheckNow();
+        s.Run(1);
+        Assert.Equal(2, s.Http.Requests.Count);   // within the minute
+        s.Later(TimeSpan.FromMinutes(2));
+        s.Updater.CheckNow();
+        s.Run(1);
+        Assert.Equal(3, s.Http.Requests.Count);
+    }
+
+    [Fact] // [EDGE-hebe-core-1] [EDGE-hebe-core-2]
+    public void BadFeed_KeepsLastGood_NewerSchemaStops()
+    {
+        using var s = new Site().Publish("iris", V1()).Install(V1()).Begin().Run();
+        s.FeedDown = true;
+        s.Later(TimeSpan.FromHours(5));
+        Assert.StartsWith("Hebe: up to date", s.View()!.Text);
+        Assert.Contains("couldn't be read", s.Updater.Settings.Status);
+        Assert.Empty(s.Notices.Said);
+        s.FeedDown = false;
+        s.Publish("iris", V2()).Feed["schema"] = 2;
+        s.Later(TimeSpan.FromHours(5));
+        Assert.Equal("Hebe needs an update to read solona.art's list.", s.Updater.Settings.Status);
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Equal(0, s.Downloads);
+    }
+
+    [Fact] // [AC-hebe-core-10]
+    public void OtherAuthor_AsksOnce_ThenUpdates()
+    {
+        var mine = V1();
+        mine.Author = "Someone Else";
+        using var s = new Site().Publish("iris", V2()).Install(mine).Begin().Run();
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Equal("This copy says it is by Someone Else, not Solona. Update it from solona.art?", s.View()!.Text);
+        Assert.Equal([(Iris, Iris)], s.Updater.Settings.Questions);
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Equal("1.0.0", s.VersionOf());
+        s.Updater.Refuse(Iris);
+        s.Run();
+        Assert.Empty(s.Updater.Settings.Questions);
+        s.Updater.AskAgain(Iris);
+        s.Updater.AcceptAuthor(Iris);
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [AC-hebe-core-10]
+    public void NoWebsite_NeedsConfirmation()
+    {
+        using var s = new Site().Publish("iris", V2(site: "")).Install(V1(site: "")).Begin().Run();
+        Assert.Equal("Is this Iris from solona.art?", s.View()!.Text);
+        Assert.Equal(0, s.Downloads);
+        s.Updater.Confirm(Iris, "iris");
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [AC-hebe-core-10] rule 8
+    public void NoAutoEntry_ShowsLink()
+    {
+        using var s = new Site().Publish("iris", V2(), auto: false).Install(V1()).Begin().Run();
+        Assert.Equal("https://solona.art/mods/iris/", s.View()!.Page);
+        Assert.False(s.View()!.CanUpdate);
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Equal(0, s.Downloads);
+    }
+
+    [Fact] // [AC-hebe-core-8]
+    public void UnknownMod_DrawsNothing()
+    {
+        using var s = new Site().Publish("iris", V1()).Install(V1("Other", "https://example.com")).Begin().Run();
+        Assert.Null(s.View("Other"));
+        Assert.Null(s.View("never heard of it"));
+    }
+
+    [Theory] // [AC-hebe-core-14]
+    [InlineData("Iris - by Solona", true, "https://solona.art/mods/iris/")]
+    [InlineData("Iris - by Solona", true, "")]
+    [InlineData("hs-iris-1.0", false, "https://solona.art/mods/iris/")]
+    public void HeliospheresMods_LeftAlone(string folder, bool marker, string website)
+    {
+        using var s = new Site().Publish("iris", V2());
+        var pack = V1(site: website);
+        if (marker) pack.File("heliosphere.json", "{");
+        s.Install(pack, folder);
+        s.Begin().Run();
+        s.Updater.Update(folder);
+        s.Updater.Confirm(folder, "iris");
+        s.Run();
+        Assert.Null(s.View(folder));
+        Assert.Equal(0, s.Downloads);
+        Assert.Empty(s.Sim.Writes);
+        Assert.Equal(pack.Files.Count + 1, Directory.EnumerateFiles(Path.Combine(s.Mods, folder)).Count());
+        Assert.Equal("1.0.0", s.VersionOf(folder));
+        Assert.Empty(s.Updater.Settings.Questions);
+    }
+
+    [Fact] // [EDGE-hebe-core-48]
+    public void HeliosphereTakesOver_DuringDownload()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.DuringDownload = () => File.WriteAllText(Path.Combine(s.Mods, Iris, "heliosphere.json"), "{}");
+        s.Begin().Run();
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Null(s.View());
+        Assert.Empty(s.Notices.Said);
+    }
+
+    [Fact] // [AC-hebe-core-11]
+    public void WaitsForSafeMoment()
+    {
+        using var s = new Site { NotNow = "in combat" }.Publish("iris", V2()).Install(V1()).Begin().Run();
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Equal("Hebe: waiting: in combat", s.View()!.Text);
+        s.NotNow = null;
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [AC-hebe-core-11] [AC-hebe-core-1]
+    public void SeveralMods_OneAtATime_OneNotification()
+    {
+        using var s = new Site();
+        foreach (var n in new[] { "One", "Two", "Three" })
+            s.Publish(n.ToLowerInvariant(), V2(n, $"https://solona.art/mods/{n.ToLowerInvariant()}/")).Install(V1(n, $"https://solona.art/mods/{n.ToLowerInvariant()}/"));
+        int most = 0;
+        s.DuringDownload = () => most = Math.Max(most, Directory.EnumerateFileSystemEntries(Path.Combine(s.Mods, ".hebe", "new")).Count());
+        s.Begin().Run(60);
+        Assert.All(new[] { "One", "Two", "Three" }, n => Assert.Equal("2.0.0", s.VersionOf(n)));
+        Assert.Equal(0, most);
+        Assert.Single(s.Notices.Said);
+        Assert.StartsWith("updated ", s.Notices.Said[0]);
+    }
+
+    [Fact] // [EDGE-hebe-core-11]
+    public void TwoCopies_AreIndependent()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1()).Install(V1(), "Iris copy");
+        s.Config.Mods["Iris copy"] = new ModRecord { Choice = UpdateMode.Never };
+        s.Begin().Run(40);
+        Assert.Equal(("2.0.0", "1.0.0"), (s.VersionOf(), s.VersionOf("Iris copy")));
+    }
+
+    [Fact] // [EDGE-hebe-core-30]
+    public void TemporaryHolder_WaitsADay_ButtonGoesAhead()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.Sim.Temporary.Add(Iris);
+        s.Begin().Run().Later(TimeSpan.FromHours(20));
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Contains("another plugin", s.View()!.Text);
+        Assert.True(s.View()!.CanUpdate);
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+
+        using var day = new Site().Publish("iris", V2()).Install(V1());
+        day.Sim.Temporary.Add(Iris);
+        day.Begin().Run().Later(TimeSpan.FromHours(25));
+        Assert.Equal("2.0.0", day.VersionOf());
+    }
+
+    [Fact] // [EDGE-hebe-core-43] [EDGE-hebe-core-21]
+    public void FolderInUse_ToldAfterFiveTries()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        using (File.OpenRead(Path.Combine(s.Mods, Iris, "a.txt")))
+        {
+            s.Begin().Run(200);
+            Assert.Empty(s.Notices.Said);
+            s.Run(120);
+            Assert.Single(s.Notices.Said);
+            Assert.Contains("Close any window", s.View()!.Text);
+        }
+        s.Run(120);
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [EDGE-hebe-core-38]
+    public void HeldUnpackedFolder_InstalledModUntouched()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        var tmp = Path.Combine(s.Mods, ".hebe", "tmp", Iris);
+        Directory.CreateDirectory(tmp);
+        File.WriteAllText(Path.Combine(tmp, "x"), "");
+        using (File.OpenRead(Path.Combine(tmp, "x")))
+        {
+            s.Begin().Run();
+            Assert.Equal("1.0.0", s.VersionOf());
+            Assert.Empty(s.Sim.Writes);
+        }
+        s.Later(TimeSpan.FromHours(5));
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [EDGE-hebe-core-17]
+    public void NoSpace_SaysSo()
+    {
+        using var s = new Site { Free = 100 }.Publish("iris", V2()).Install(V1()).Begin().Run();
+        Assert.Contains("disk space", s.View()!.Text);
+        Assert.Equal(0, s.Downloads);
+        Assert.True(s.View()!.CanUpdate);
+    }
+
+    [Fact] // [EDGE-hebe-core-24] [EDGE-hebe-core-40]
+    public void OwnEvents_Ignored_ThroughRollback()
+    {
+        var bad = V2();
+        bad.Broken = true;
+        using var s = new Site().Publish("iris", bad).Install(V1());
+        s.Config.Mods[Iris] = new ModRecord { AuthorAccepted = true, ConfirmedKey = "iris" };
+        s.Begin().Run();
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Contains("Penumbra couldn't load", s.View()!.Text);
+        Assert.Equal((true, "iris"), (s.Config.Mods[Iris].AuthorAccepted, s.Config.Mods[Iris].ConfirmedKey));
+        Assert.NotNull(s.Config.Mods[Iris].TriedSha);
+        Assert.Empty(s.Notices.Said);
+    }
+
+    [Fact] // [EDGE-hebe-core-35]
+    public void Reinstalled_ForgetsHashKeepsChoice()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1()).Begin().Run();
+        s.Config.Mods[Iris].Choice = UpdateMode.NotifyOnly;
+        Directory.Delete(Path.Combine(s.Mods, Iris), true);
+        s.Sim.Reload(Iris);
+        s.Run();
+        Assert.Equal((null, UpdateMode.NotifyOnly), (s.Config.Mods[Iris].InstalledSha, s.Config.Mods[Iris].Choice!.Value));
+        s.Install(V1()).Run();
+        Assert.Equal("Hebe: 2.0.0 is available", s.View()!.Text);
+    }
+
+    [Fact] // [EDGE-hebe-core-29]
+    public void ModGoneOrRootChanged_DropsUpdate()
+    {
+        using var s = new Site { NotNow = "in a duty" }.Publish("iris", V2()).Install(V1()).Begin().Run();
+        Directory.Delete(Path.Combine(s.Mods, Iris), true);
+        s.Sim.Reload(Iris);
+        s.NotNow = null;
+        s.Run();
+        Assert.False(Directory.Exists(Path.Combine(s.Mods, Iris)));
+
+        using var moved = new Site { NotNow = "in a duty" }.Publish("iris", V2()).Install(V1()).Begin().Run();
+        Directory.CreateDirectory(moved.Temp["other"]);
+        moved.Sim.Root = moved.Temp["other"];
+        moved.NotNow = null;
+        moved.Run();
+        Assert.Equal("1.0.0", moved.VersionOf());
+    }
+
+    [Fact] // [EDGE-hebe-core-34]
+    public void UnreadableConfig_NotifyOnly_KeepsBadCopy()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        Directory.CreateDirectory(Path.GetDirectoryName(s.ConfigFile)!);
+        File.WriteAllText(s.ConfigFile, "{ half a fi");
+        s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
+        s.Begin().Run();
+        Assert.Equal(0, s.Downloads);
+        Assert.Equal(UpdateMode.NotifyOnly, s.Updater.Settings.Mode);
+        Assert.Equal("{ half a fi", File.ReadAllText(s.ConfigFile + ".bad"));
+    }
+
+    [Fact] // [EDGE-hebe-core-34]
+    public void MissingConfig_Automatic()
+    {
+        using var t = new TempFolder();
+        Assert.Empty(Configuration.Load(t["none.json"], ["solona.art"], _ => { }).SourceModes);
+    }
+
+    [Fact] // [EDGE-hebe-core-31]
+    public void NoUsablePenumbra_SaysSoOnce()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.Sim.Usable = false;
+        s.Begin().Run(200);
+        Assert.Single(s.Notices.Said);
+        Assert.Empty(s.Http.Requests);
+    }
+
+    [Fact] // [EDGE-hebe-core-36]
+    public void Dispose_StopsADownload_LeftoversGoLater()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.DuringDownload = () => s.Updater.Dispose();
+        s.Begin().Run(2);
+        Assert.Equal("1.0.0", s.VersionOf());
+        s.DuringDownload = null;
+        s.Restart().Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+        Assert.False(Directory.Exists(Path.Combine(s.Mods, ".hebe")));
+    }
+
+    [Fact] // [EDGE-hebe-core-19]
+    public void OlderFormat_ConvertedByPenumbra_ChoicesKept()
+    {
+        var old = V2();
+        old.FileVersion = 3;
+        using var s = new Site().Publish("iris", old).Install(V1()).Begin();
+        s.Sim.Choose(s.Sim.A, Iris, true, 0, ("Size", ["Large"]));
+        s.Run();
+        Assert.Equal("on 0 Size=Large", s.Sim.Describe(s.Sim.A, Iris));
+    }
+
+    [Fact] // [AC-hebe-core-9]
+    public void SettingsView_ModeCheckAndAnswers()
+    {
+        using var s = new Site().Publish("iris", V1()).Install(V1()).Begin().Run();
+        Assert.Equal(("solona.art", UpdateMode.Automatic, false), (s.Updater.Settings.SourceName, s.Updater.Settings.Mode, s.Updater.Settings.CanCheck));
+        Assert.StartsWith("Last checked at ", s.Updater.Settings.Status);
+        s.Run(60);
+        Assert.True(s.Updater.Settings.CanCheck);
+        s.Updater.ChooseForSource(UpdateMode.NotifyOnly);
+        s.Run(1);
+        Assert.Equal(UpdateMode.NotifyOnly, Configuration.Load(s.ConfigFile, [], _ => { }).SourceModes["solona.art"]);
+    }
+
+    [Fact]
+    public void Notice_FiveNamesAndMore() =>
+        Assert.Equal("1\n2\n3\n4\n5\nand 2 more", NoticeText.Names(Enumerable.Range(1, 7).Select(i => ("f", i.ToString())).ToList()));
+}
