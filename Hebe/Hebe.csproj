@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+  </PropertyGroup>
+
+  <!-- The SDK version comes from global.json. -->
+  <Import Project="Sdk.props" Sdk="Dalamud.NET.Sdk" />
+
+  <PropertyGroup>
+    <AssemblyName>Hebe</AssemblyName>
+    <RootNamespace>Hebe</RootNamespace>
+    <!-- yyMM.<commit count>, computed in Directory.Build.props (ComputeHebeVersion). -->
+    <Version>$(HebeVersion)</Version>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <IsPackable>false</IsPackable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Name>Hebe</Name>
+    <Author>Solona</Author>
+    <Punchline>Keeps your solona.art mods up to date</Punchline>
+    <Description>Finds the mods from solona.art you already have in Penumbra and updates them for you, keeping your options in every collection. Everything shows inside Penumbra: a line on the mod's page and a section in Penumbra's Settings.&#xA;&#xA;An update replaces the mod's whole folder, so changes you made to its files are lost. Mods managed by Heliosphere are left alone.&#xA;&#xA;Requires Penumbra.</Description>
+    <ApplicableVersion>any</ApplicableVersion>
+    <DalamudApiLevel>15</DalamudApiLevel>
+    <Tags>penumbra;mods;update;solona</Tags>
+    <CategoryTags>utility</CategoryTags>
+    <RepoUrl>https://github.com/solona-m/hebe</RepoUrl>
+    <IconUrl>https://dl.solona.info/hebe/icon.png</IconUrl>
+    <!-- Empty on purpose: set a Changelog environment variable when building for publish. -->
+    <Changelog Condition="'$(Changelog)' == ''"></Changelog>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="images\icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <InternalsVisibleTo Include="Hebe.Tests" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Dalamud.NET.Sdk" />
+</Project>
