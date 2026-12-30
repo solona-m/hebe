@@ -19,6 +19,8 @@ public sealed class Updater : IDisposable
     public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(4);
     private static readonly TimeSpan Day = TimeSpan.FromHours(24), Minute = TimeSpan.FromMinutes(1);
 
+    private const string CantWrite = "Hebe can't write to its own settings folder, so updates wait. Close any program that has it open. Hebe keeps trying.";
+
     private enum Stage { Queued, Downloading, Ready, Swapping }
 
     private sealed class Job(InstalledMod mod, Offer offer, bool asked)
@@ -31,7 +33,9 @@ public sealed class Updater : IDisposable
         public double Progress;
         public PackMeta? Pack;
         public string? Waiting;
-        public bool Blocked, Told;
+        public bool Blocked;
+        /// <summary>What the player was told holds it up.</summary>
+        public string? HeldUp;
         public int Refusals;
         public DateTime NextTry;
         public readonly CancellationTokenSource Stop = new();
@@ -72,7 +76,12 @@ public sealed class Updater : IDisposable
         swap.Discarded += () => trashWanted = true;
         swap.Stuck += (f, why) => notices.Problem(why == UpdateProblem.FolderInUse
             ? $"{ModViews.NameOf(mods, f)}: its folder is in use, so the update can't finish yet. Close any window or program that has it open. Hebe keeps trying."
-            : $"{ModViews.NameOf(mods, f)} is updated, but Hebe can't write to its settings folder. Hebe keeps trying.", f);
+            : CantWrite, f.Length > 0 ? f : null);
+        swap.Abandoned += f =>
+        {
+            if (jobs.Find(j => j.Mod.Folder == f) is { } job) Remove(job);
+            scanWanted = true;
+        };
     }
 
     // ---- read by the drawing code, any time
@@ -235,8 +244,8 @@ public sealed class Updater : IDisposable
             var offer = match switch { MatchResult.Found f => f.Offer, MatchResult.Suggest { Offers: [var only] } => only, _ => null };
             if (offer is not { Auto: true }) continue;
             bool newer = IsNewer(mod, offer);
-            if (known?.BaselineSha == null) { (known ??= Record(mod.Folder)).BaselineSha = offer.Sha256; saveWanted = true; }
-            if (!newer || match is not MatchResult.Found || (UpdateRules.AsksAuthor(mod.Author, offer) && known.AuthorAccepted != true)) continue;
+            if (Baseline(known, offer) == null) { known ??= Record(mod.Folder); (known.BaselineSha, known.BaselineKey, saveWanted) = (offer.Sha256, offer.Key, true); }
+            if (!newer || match is not MatchResult.Found || (UpdateRules.AsksAuthor(mod.Author, offer) && known?.AuthorAccepted != true)) continue;
             var mode = ModeOf(mod.Folder);
             if (mode == UpdateMode.Automatic) Enqueue(mod, offer, false);
             else if (mode == UpdateMode.NotifyOnly && announced.Add((mod.Folder, offer.Sha256))) news.Add((mod.Folder, ModViews.Shown(offer, mod)));
@@ -248,8 +257,11 @@ public sealed class Updater : IDisposable
     private bool IsNewer(InstalledMod mod, Offer offer)
     {
         config.Mods.TryGetValue(mod.Folder, out var r);
-        return UpdateRules.IsNewer(mod.Version, offer, r?.BaselineSha, r?.InstalledSha);
+        return UpdateRules.IsNewer(mod.Version, offer, Baseline(r, offer), r?.InstalledSha);
     }
+
+    /// <summary>A hash remembered for another of the source's mods says nothing about this one.</summary>
+    private static string? Baseline(ModRecord? r, Offer offer) => r?.BaselineKey == null || r.BaselineKey == offer.Key ? r?.BaselineSha : null;
 
     private UpdateMode ModeOf(string folder) => UpdateRules.Effective(config.Mods.TryGetValue(folder, out var r) ? r.Choice : null, SourceMode, source.DefaultMode);
     private UpdateMode? SourceMode => config.SourceModes.TryGetValue(source.Id, out var m) && m != UpdateMode.Never ? m : null;
@@ -360,12 +372,12 @@ public sealed class Updater : IDisposable
                 case SwapStart.Started: viewsWanted = true; return;
                 case SwapStart.NotOurs: Remove(job); scanWanted = true; break;
                 case SwapStart.Wait: (job.Stage, job.NextTry) = (Stage.Ready, env.Now() + TimeSpan.FromSeconds(5)); break;
-                default:
+                case var held:
                     (job.Stage, job.Blocked, job.NextTry) = (Stage.Ready, true, env.Now() + Minute);
-                    if (++job.Refusals >= 5 && !job.Told)
+                    if (++job.Refusals >= 5 && job.HeldUp == null)
                     {
-                        job.Told = true;
-                        notices.Problem($"Hebe can't replace {ModViews.Shown(job.Offer, job.Mod)}. Close any window or program that has its folder open.", folder);
+                        job.HeldUp = held == SwapStart.NoJournal ? CantWrite : "Hebe can't replace this mod's folder. Close any window or program that has it open.";
+                        notices.Problem(held == SwapStart.NoJournal ? CantWrite : $"Hebe can't replace {ModViews.Shown(job.Offer, job.Mod)}. Close any window or program that has its folder open.", folder);
                     }
                     break;
             }
@@ -402,7 +414,7 @@ public sealed class Updater : IDisposable
 
     private void OnUndone(string folder, UpdateProblem why)
     {
-        viewsWanted = true;
+        scanWanted = viewsWanted = true;   // the folder may have been away at the last scan
         if (jobs.Find(j => j.Mod.Folder == folder && j.Stage == Stage.Swapping) is { } job) Fail(job, why);
     }
 
@@ -498,7 +510,7 @@ public sealed class Updater : IDisposable
     }
 
     private JobProgress? Progress(string folder) => jobs.Find(j => j.Mod.Folder == folder) is not { } job ? null
-        : job.Stage == Stage.Ready && job.Told ? new JobProgress("", false, true)
+        : job is { Stage: Stage.Ready, HeldUp: { } held } ? new JobProgress(held, false, true)
         : new JobProgress(job.Stage switch
         {
             Stage.Queued => "waiting for its turn",

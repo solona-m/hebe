@@ -3,7 +3,7 @@ using Hebe.Updates;
 
 namespace Hebe.Gui;
 
-/// <param name="HeldUp">Its folder has been in use for a while, and the player was told.</param>
+/// <param name="HeldUp">It has been held up for a while and the player was told; the text says by what.</param>
 public sealed record JobProgress(string Text, bool CanSkipTheWait, bool HeldUp);
 
 /// <summary>What is known about one mod when its view is made.</summary>
@@ -29,7 +29,7 @@ public static class ModViews
 
         var view = new ModView(mod.Folder, name, "") { HasChoice = true, Choice = record?.Choice };
         if (f.Job is { } job)
-            return job.HeldUp ? view with { Text = "Hebe can't replace this mod's folder. Close any window or program that has it open." }
+            return job.HeldUp ? view with { Text = job.Text }
                               : view with { Text = "Hebe: " + job.Text, CanUpdate = job.CanSkipTheWait };
         if (f.Problem is { } p) return view with { Text = $"Hebe: the update didn't work: {UpdateProblems.Text(p)}.", CanUpdate = !f.TriedToday, Page = offer.Page };
         if (f.TriedToday) return view with { Text = "Hebe: the update didn't work today. Hebe tries again tomorrow.", Page = offer.Page };

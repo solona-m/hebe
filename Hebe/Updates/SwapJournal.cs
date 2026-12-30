@@ -22,7 +22,7 @@ public sealed record SwapRecord(string ModRoot, string Folder, SwapStage Stage, 
     public bool Restored { get; init; }
 
     /// <summary>The names are used as paths, so a record from a damaged file must not lead anywhere else.</summary>
-    public bool IsSane() => ModRoot is { Length: > 0 } && Path.IsPathFullyQualified(ModRoot) && Folder != null && PackPaths.Safe(Folder) == Folder && !Folder.Contains('\\')
+    public bool IsSane() => ModRoot is { Length: > 0 } && Path.IsPathFullyQualified(ModRoot) && Folder != null && PackPaths.IsFolderIn(ModRoot, Folder)
                             && FeedSha != null && OldName != null && NewVersion != null && ListPath != null && Collections != null && Enum.IsDefined(Stage)
                             && Collections.All(c => c != null && (c.Settings == null || (c.Settings.Options != null && c.Settings.Options.Values.All(o => o != null))));
 }

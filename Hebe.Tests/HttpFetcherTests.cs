@@ -91,4 +91,13 @@ public class HttpFetcherTests
         await Assert.ThrowsAsync<UpdateException>(() => small.GetIfChanged(address, 100, default));
         Assert.All(http.Requests, r => { Assert.False(r.Headers.Contains("Cookie")); Assert.StartsWith("Hebe/", r.Headers.UserAgent.ToString()); });
     }
+
+    private sealed class CutStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => throw new IOException("the connection was closed");
+    }
+
+    [Fact] // [EDGE-hebe-core-14]
+    public async Task ConnectionLostInTheBody_IsTheNetworksFault() => Assert.Equal(UpdateProblem.Network, await Problem(
+        new FakeHttp(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new CutStream()) })));
 }

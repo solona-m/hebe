@@ -38,8 +38,9 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     private Workspace? space;
     private IEnumerator<bool>? restoring;
     private readonly Queue<SwapRecord> leftovers = new();
-    private bool onDisk, reported, undone, abandoned, unanswered;
-    private int refusals, adds, rounds;
+    private readonly HashSet<Guid> restored = [];
+    private bool onDisk, reported, undone, abandoned, unanswered, silent, placed;
+    private int refusals, adds, rounds, closes, locked;
     private UpdateProblem cause;
     private DateTime nextTry, lastWrite;
 
@@ -53,6 +54,8 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     public event Action<string, string>? Installed;
     /// <summary>The old version is back, and why.</summary>
     public event Action<string, UpdateProblem>? Undone;
+    /// <summary>Heliosphere keeps the mod now, or it is gone: Hebe has nothing more to do with it.</summary>
+    public event Action<string>? Abandoned;
     /// <summary>Hebe can't go on yet and keeps trying: the folder is in use, or the journal can't be written.</summary>
     public event Action<string, UpdateProblem>? Stuck;
     /// <summary>There is something in the trash.</summary>
@@ -92,13 +95,20 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
             if (Workspace.Move(workspace.Old(folder), target)) End(); else PutBackLater();
             return SwapStart.NotOurs;
         }
-        cause = UpdateProblem.PenumbraRefused;
+        cause = UpdateProblem.PenumbraSilent;
         if (!Drop()) { PutBack(); return SwapStart.Started; }
         step?.Invoke("dropped");
         if (!MoveIn()) { cause = UpdateProblem.FolderInUse; PutBack(); return SwapStart.Started; }
         step?.Invoke("new in place");
         // the folder was checked before it was moved, so a meta.json that can't be read this moment is no reason to go back
-        if (!Add() || (PackMeta.OfFolder(target) is { } loaded && loaded.Version != pack.Version)) { PutBack(); return SwapStart.Started; }
+        silent = false;
+        if (!Add() || (PackMeta.OfFolder(target) is { } loaded && loaded.Version != pack.Version))
+        {
+            // only when Penumbra answered and still doesn't list it is the pack to blame
+            cause = silent ? UpdateProblem.PenumbraSilent : UpdateProblem.PenumbraRefused;
+            PutBack();
+            return SwapStart.Started;
+        }
         step?.Invoke("added");
         MarkSwapped();
         step?.Invoke("swapped");
@@ -113,7 +123,11 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     public bool Recover()
     {
         var (state, r) = journal.Load();
-        if (state == JournalState.InUse) return false;
+        if (state == JournalState.InUse)
+        {
+            if (++locked == 30) Stuck?.Invoke("", UpdateProblem.Disk);
+            return false;
+        }
         string? penumbras = penumbra.Usable ? Ask(penumbra.ModRoot, null) : null;
         string? root = r?.ModRoot ?? penumbras;
         if (string.IsNullOrEmpty(root)) return false;
@@ -127,7 +141,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         if (state == JournalState.Damaged && !journal.Delete()) return false;
         var ws = new Workspace(root);
         foreach (var name in ws.SetAside())
-            if (name != r?.Folder && PackPaths.Safe(name) == name) leftovers.Enqueue(new SwapRecord(root, name, SwapStage.Swapping, "", "", "", "", true, []));
+            if (name != r?.Folder && PackPaths.IsFolderIn(root, name)) leftovers.Enqueue(new SwapRecord(root, name, SwapStage.Swapping, "", "", "", "", true, []));
         if (r != null) Resume(r, ws, true); else NextLeftover();
         return true;
     }
@@ -140,7 +154,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     private void Resume(SwapRecord r, Workspace ws, bool journaled)
     {
         Begin(r, ws);
-        cause = UpdateProblem.PenumbraRefused;
+        cause = UpdateProblem.PenumbraSilent;
         bool here = Directory.Exists(ws.Mod(r.Folder)), old = Directory.Exists(ws.Old(r.Folder));
         // Heliosphere's now, removed after the update, or done but for the tidying; without a journal, a mod in its place stays
         if (IsHeliospheres(ws.Mod(r.Folder)) || (!here && (r.Stage == SwapStage.Swapped || !old)) || r.Restored || (!journaled && here)) { Abandon(); return; }
@@ -161,7 +175,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
             case Phase.WaitingForPenumbra when penumbra.Usable:
                 if (SameRoot() is not { } same) nextTry = now() + Second;
                 else if (!same) phase = Phase.Finishing;   // another mod folder now: nothing to restore there
-                else if (IsListed() == true || Add()) StartRestoring();
+                else if (IsListed() == true || Add()) { if (abandoned) Abandon(); else StartRestoring(); }
                 else if (++adds >= 5) { log($"Penumbra won't list {record.Folder}."); phase = Phase.Finishing; }
                 else nextTry = now() + Second;
                 break;
@@ -179,7 +193,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
 
     private void Begin(SwapRecord r, Workspace ws)
     {
-        (record, space, restoring, onDisk, reported, undone, abandoned, refusals, adds, rounds) = (r, ws, null, false, false, false, false, 0, 0, 0);
+        (record, space, restoring, onDisk, reported, undone, abandoned, refusals, adds, rounds, closes) = (r, ws, null, false, false, false, false, 0, 0, 0, 0);
         nextTry = lastWrite = now();
     }
 
@@ -187,7 +201,12 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     private void End()
     {
         Touching = null;
-        if (!journal.Delete()) { (phase, nextTry) = (Phase.Closing, now() + Second); return; }
+        if (!journal.Delete())
+        {
+            (phase, nextTry) = (Phase.Closing, now() + Second);
+            if (++closes == 30) Stuck?.Invoke(record!.Folder, UpdateProblem.Disk);
+            return;
+        }
         phase = Phase.Idle;
         (record, restoring) = (null, null);
         NextLeftover();
@@ -200,13 +219,20 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         Finish();
     }
 
+    /// <summary>The same, for a mod that is in its place but may be missing from Penumbra's list.</summary>
+    private void AbandonListed()
+    {
+        (abandoned, phase, nextTry) = (true, Phase.WaitingForPenumbra, now());
+        if (penumbra.Usable) Tick();
+    }
+
     /// <summary>The marker itself, not "can't be read": this decides what is thrown away.</summary>
     private static bool IsHeliospheres(string folder) => File.Exists(Path.Combine(folder, OtherManagers.HeliosphereFile));
 
     /// <summary>When Hebe is turned off: a swap whose settings are back needs no second round at the next start.</summary>
     public void Close()
     {
-        if (phase == Phase.Finishing && reported && !Directory.Exists(space!.Old(record!.Folder))) journal.Delete();
+        if (phase == Phase.Closing || (phase == Phase.Finishing && reported && !Directory.Exists(space!.Old(record!.Folder)))) journal.Delete();
     }
 
     // ---- moving folders
@@ -232,15 +258,16 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     private void PutBack()
     {
         string folder = record!.Folder, target = space!.Mod(folder), old = space.Old(folder);
-        if (IsHeliospheres(target)) { Abandon(); return; }
+        if (IsHeliospheres(target)) { AbandonListed(); return; }
         if (Directory.Exists(old))
         {
+            bool theirs = IsHeliospheres(old);
             if (!space.ToTrash(target)) { PutBackLater(); return; }
             step?.Invoke("new taken out");
-            if (penumbra.Usable && SameRoot() == true && IsListed() == true) Drop();
+            if (!theirs && penumbra.Usable && SameRoot() == true && IsListed() == true) Drop();
             if (!Workspace.Move(old, target)) { PutBackLater(); return; }
             step?.Invoke("old back");
-            if (IsHeliospheres(target)) { Abandon(); return; }
+            if (IsHeliospheres(target)) { AbandonListed(); return; }
         }
         undone = true;
         phase = Phase.WaitingForPenumbra;
@@ -255,7 +282,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     private T Ask<T>(Func<T> ask, T otherwise)
     {
         try { return ask(); }
-        catch (Exception e) when (IsPenumbras(e)) { log($"Penumbra: {e.Message}"); return otherwise; }
+        catch (Exception e) when (IsPenumbras(e)) { log($"Penumbra: {e.Message}"); silent = true; return otherwise; }
     }
 
     private static bool SamePath(string a, string b) =>
@@ -291,13 +318,15 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     private void StartRestoring()
     {
         phase = Phase.Restoring;
+        restored.Clear();
+        placed = false;
         restoring = Writes().GetEnumerator();
         Restore();
     }
 
     /// <summary>
-    /// At most 2 ms a frame, and at least one write. When a file or Penumbra didn't answer, everything is gone through
-    /// again: only what still differs is written.
+    /// At most 2 ms a frame, and at least one write. When a file or Penumbra didn't answer, only the collections that
+    /// failed are gone through again, so choices the player makes meanwhile in the others stay.
     /// </summary>
     private void Restore()
     {
@@ -324,7 +353,11 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     {
         unanswered = false;
         string folder = record!.Folder;
-        if (record.ListPath.Length > 0 && RestoreListPlace(folder)) yield return true;
+        if (!placed && record.ListPath.Length > 0)
+        {
+            placed = true;
+            if (RestoreListPlace(folder)) yield return true;
+        }
         if (record.Collections.Count == 0) yield break;
         List<ModGroup> groups;
         try { groups = ModGroups.Read(PackMeta.ReadShared(Path.Combine(space!.Mod(folder), "meta.json"))); }
@@ -335,19 +368,25 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
             yield break;
         }
         if (Ask(penumbra.Collections, null) is not { } existing) { unanswered = true; yield break; }
-        foreach (var (id, was) in record.Collections.Where(c => existing.Contains(c.Id)))
+        bool any = false;
+        foreach (var (id, was) in record.Collections.Where(c => existing.Contains(c.Id) && !restored.Contains(c.Id)))
         {
+            any |= unanswered;
+            unanswered = false;
             var (known, current) = Ask<(bool, ModSettings?)>(() => (true, penumbra.OwnSettings(id, folder)), (false, null));
             if (!known) { unanswered = true; continue; }
             if (was == null)
             {
                 if (current != null) { Do(() => penumbra.Inherit(id, folder)); yield return true; }
+                if (!unanswered) restored.Add(id);
                 continue;
             }
             if (current == null || current.Enabled != was.Enabled) { Do(() => penumbra.SetEnabled(id, folder, was.Enabled)); yield return true; }
             if (current == null || current.Priority != was.Priority) { Do(() => penumbra.SetPriority(id, folder, was.Priority)); yield return true; }
             foreach (var w in SettingsCarry.Plan(was.Options, groups, current?.Options ?? [])) { Do(() => penumbra.SetOptions(id, folder, w.Group, w.Options)); yield return true; }
+            if (!unanswered) restored.Add(id);
         }
+        unanswered |= any;
     }
 
     private void Do(Action write) { if (!Ask(() => { write(); return true; }, false)) unanswered = true; }
@@ -417,6 +456,11 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
                 if (undone) Undone?.Invoke(record!.Folder, cause); else Installed?.Invoke(record!.Folder, record.FeedSha);
                 step?.Invoke("reported");
             }
+        }
+        else if (!reported)
+        {
+            reported = true;
+            Abandoned?.Invoke(record!.Folder);
         }
         bool settled = abandoned || now() - lastWrite >= KeepJournal;
         if ((abandoned || !undone) && Directory.Exists(space!.Old(record!.Folder)))

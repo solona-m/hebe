@@ -1,7 +1,7 @@
 namespace Hebe.Updates;
 
 /// <summary>Why an update didn't happen. The player sees <see cref="UpdateProblems.Text"/>.</summary>
-public enum UpdateProblem { Network, NotFound, Mismatch, UnsafeAddress, UnsafePack, BadPack, NeedsNewerPenumbra, NoSpace, Disk, FolderInUse, PenumbraRefused }
+public enum UpdateProblem { Network, NotFound, Mismatch, UnsafeAddress, UnsafePack, BadPack, NeedsNewerPenumbra, NoSpace, Disk, FolderInUse, PenumbraRefused, PenumbraSilent }
 
 public sealed class UpdateException(UpdateProblem problem, string? detail = null, Exception? inner = null)
     : Exception(detail == null ? problem.ToString() : $"{problem}: {detail}", inner)
@@ -24,9 +24,10 @@ public static class UpdateProblems
         UpdateProblem.Disk => "a file couldn't be written",
         UpdateProblem.FolderInUse => "the mod's folder is in use",
         UpdateProblem.PenumbraRefused => "Penumbra couldn't load the new version, so the old one is back",
+        UpdateProblem.PenumbraSilent => "Penumbra didn't answer, so the old version is back",
         _ => "something went wrong",
     };
 
     /// <summary>Whether the same file would fail the same way: it is then tried once a day, not at every check.</summary>
-    public static bool IsAboutTheFile(UpdateProblem p) => p is not (UpdateProblem.Network or UpdateProblem.NoSpace or UpdateProblem.Disk or UpdateProblem.FolderInUse);
+    public static bool IsAboutTheFile(UpdateProblem p) => p is not (UpdateProblem.Network or UpdateProblem.NoSpace or UpdateProblem.Disk or UpdateProblem.FolderInUse or UpdateProblem.PenumbraSilent);
 }

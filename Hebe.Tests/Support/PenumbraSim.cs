@@ -41,6 +41,8 @@ internal sealed class PenumbraSim(string root) : IPenumbra
     public event Action<string>? Deleted;
     /// <summary>Calls that throw instead of working.</summary>
     public HashSet<string> Throws { get; } = [];
+    /// <summary>A collection whose options can't be written.</summary>
+    public Guid? FailFor { get; set; }
     /// <summary>Like Penumbra compressing in the background: a file in the mod stays open after Add.</summary>
     public bool HoldAfterAdd { get; set; }
     public IEnumerable<Collection> All => [A, B];
@@ -155,6 +157,7 @@ internal sealed class PenumbraSim(string root) : IPenumbra
     public void SetOptions(Guid collection, string folder, string group, IReadOnlyList<string> options)
     {
         Check("SetOptions");
+        if (FailFor == collection) throw new InvalidOperationException("not now");
         Writes.Add($"options {folder} {group}={string.Join(",", options)}");
         int i = mods[folder].Groups.FindIndex(g => g.Name == group);
         var g = mods[folder].Groups[i];

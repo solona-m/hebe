@@ -39,7 +39,7 @@ public class ModViewTests
         Is(View(version: "2.0.0", newer: true), "Hebe: a new version is available", "update choice");
         Is(View(newer: true, job: new("downloading 40%", false, false)), "Hebe: downloading 40%", "choice");
         Is(View(newer: true, job: new("waiting: another plugin is using temporary settings", true, false)), "Hebe: waiting: another plugin is using temporary settings", "update choice");
-        Is(View(newer: true, job: new("", false, true)), "Hebe can't replace this mod's folder. Close any window or program that has it open.", "choice");
+        Is(View(newer: true, job: new("Close that window.", false, true)), "Close that window.", "choice");
         Is(View(newer: true, problem: UpdateProblem.Network), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Network)}.", "update page choice");
         Is(View(newer: true, tried: true, problem: UpdateProblem.BadPack), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.BadPack)}.", "page choice");
         Is(View(newer: true, tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", "page choice");

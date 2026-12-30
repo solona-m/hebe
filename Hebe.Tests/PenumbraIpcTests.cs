@@ -16,6 +16,7 @@ public class PenumbraIpcTests
         public readonly List<string> Drawn = [];
         public (int, int) Version = (PenumbraIpc.Breaking, PenumbraIpc.Features);
         public int RegisterCode, SettingsCode;
+        public DateTime Now = new(2027, 1, 1);
         public readonly List<Action> Sections = [];
         public World()
         {
@@ -24,13 +25,13 @@ public class PenumbraIpcTests
                 switch (label)
                 {
                     case "Penumbra.ApiVersion.V5": return Version;
-                    case "Penumbra.RegisterSettingsSection": if (RegisterCode == 0) Sections.Add((Action)args[0]!); return RegisterCode;
+                    case "Penumbra.RegisterSettingsSection": if (Sections.Contains((Action)args[0]!)) return 1; if (RegisterCode == 0) Sections.Add((Action)args[0]!); return RegisterCode;
                     case "Penumbra.UnregisterSettingsSection": Sections.Remove((Action)args[0]!); return 0;
                     case "Penumbra.GetCurrentModSettings.V5": return (SettingsCode, ((bool, int, Dictionary<string, List<string>>, bool)?)null);
                     default: return 0;
                 }
             };
-            Ipc = new PenumbraIpc(Gates.Create(), new Guarded((_, _) => { }, () => DateTime.UtcNow), _ => { }, f => Drawn.Add(f), () => Drawn.Add("section"));
+            Ipc = new PenumbraIpc(Gates.Create(), new Guarded((_, _) => { }, () => DateTime.UtcNow), _ => { }, f => Drawn.Add(f), () => Drawn.Add("section"), () => Now);
         }
     }
 
@@ -58,9 +59,21 @@ public class PenumbraIpcTests
         w.Ipc.KeepSection();
         Assert.Single(w.Gates.Calls, c => c.Label == "Penumbra.RegisterSettingsSection");   // not every frame
         w.RegisterCode = 0;
-        w.Gates.Fire("Penumbra.Initialized");
+        w.Now = w.Now.AddSeconds(6);
         w.Ipc.KeepSection();
         Assert.Single(w.Sections);
+    }
+
+    [Fact] // [EDGE-hebe-core-32]
+    public void InitializedAfterRegistering_IsNotARefusal()
+    {
+        var w = new World();
+        w.Ipc.KeepSection();
+        w.Gates.Fire("Penumbra.Initialized");   // Penumbra opens its calls before it says so
+        for (int i = 0; i < 5; i++) { w.Ipc.KeepSection(); w.Now = w.Now.AddSeconds(6); }
+        Assert.Equal(2, w.Gates.Calls.Count(c => c.Label == "Penumbra.RegisterSettingsSection"));
+        w.Ipc.Dispose();
+        Assert.Empty(w.Sections);
     }
 
     [Fact] // [EDGE-hebe-core-36]

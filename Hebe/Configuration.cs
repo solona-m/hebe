@@ -11,6 +11,8 @@ public sealed class ModRecord
     public UpdateMode? Choice { get; set; }
     /// <summary>The feed's hash when the mod was first seen or last installed.</summary>
     public string? BaselineSha { get; set; }
+    /// <summary>Which of the source's mods that hash is for.</summary>
+    public string? BaselineKey { get; set; }
     /// <summary>The pack Hebe installed last.</summary>
     public string? InstalledSha { get; set; }
     /// <summary>The player said this copy may be updated although it names another author.</summary>

@@ -7,7 +7,8 @@ namespace Hebe.Updates;
 public sealed class Workspace(string modRoot)
 {
     public string ModRoot { get; } = modRoot;
-    private string Root => Path.Combine(ModRoot, ".hebe");
+    public const string FolderName = ".hebe";
+    private string Root => Path.Combine(ModRoot, FolderName);
     public string Mod(string folder) => Path.Combine(ModRoot, folder);
     public string Tmp(string folder) => Path.Combine(Root, "tmp", folder);
     public string New(string folder) => Path.Combine(Root, "new", folder);

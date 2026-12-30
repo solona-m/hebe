@@ -630,4 +630,95 @@ public class ModSwapTests
         Assert.Empty(w.Sim.Writes);
         Assert.False(w.Swap.Busy);
     }
+
+    [Fact] // [AC-hebe-core-14]
+    public void HeliosphereTakesOver_AtTheRename_MoveBackRefused_StaysListed()
+    {
+        using var w = new World();
+        FileStream? hold = null;
+        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        {
+            if (at != "old set aside") return;
+            File.WriteAllText(Path.Combine(w.Space.Old(Folder), "heliosphere.json"), "{}");
+            hold = File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt"));
+        });
+        Assert.Equal(SwapStart.NotOurs, w.Start());
+        w.Run(3);
+        hold!.Dispose();
+        w.Run();
+        Assert.True(w.IsOld);
+        Assert.True(w.Sim.Mods().ContainsKey(Folder));
+        Assert.Empty(w.Sim.Writes);
+        Assert.False(w.Swap.Busy);
+    }
+
+    [Theory]
+    [InlineData("pack", UpdateProblem.PenumbraRefused)]
+    [InlineData("Add", UpdateProblem.PenumbraSilent)]
+    [InlineData("Reload", UpdateProblem.PenumbraSilent)]
+    [InlineData("in use", UpdateProblem.FolderInUse)]
+    public void Undone_SaysWhy(string wrong, UpdateProblem why)
+    {
+        using var w = new World();
+        var said = new List<UpdateProblem>();
+        FileStream? hold = null;
+        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        {
+            if (wrong == "in use" && at == "dropped") hold = File.OpenRead(Path.Combine(w.Space.New(Folder), "new.txt"));
+        });
+        w.Swap.Undone += (_, p) => said.Add(p);
+        if (wrong is "Add" or "Reload") w.Sim.Throws.Add(wrong);
+        if (wrong == "pack") StartBroken(w); else w.Start();
+        hold?.Dispose();
+        w.Run(2);
+        w.Sim.Throws.Clear();
+        w.Run();
+        Assert.Equal([why], said);
+        w.AssertOld();
+        Assert.Equal(why == UpdateProblem.PenumbraRefused, UpdateProblems.IsAboutTheFile(why));
+    }
+
+    [Fact]
+    public void FolderNameWithASpaceInFront_ComesBackAfterACrash()
+    {
+        using var w = new World(" Iris");
+        Until(w, "old set aside");
+        w.Restart();
+        w.AssertOld();
+        using var none = new World(" Iris");
+        Until(none, "old set aside");
+        none.Journal.Delete();
+        none.Restart();
+        none.AssertOld();
+    }
+
+    [Fact]
+    public void RetryingOneCollection_LeavesThePlayersChoicesInTheOther()
+    {
+        using var w = new World();
+        w.Sim.Choose(w.Sim.B, Folder, true, 2, ("Size", ["Large"]));
+        w.Sim.FailFor = w.Sim.B.Id;
+        w.Start();
+        w.Run(3);
+        w.Sim.Choose(w.Sim.A, Folder, false, 1, ("Size", ["Tiny"]));
+        w.Sim.FailFor = null;
+        w.Run();
+        Assert.Equal("off 1 Parts=Belt; Size=Tiny", w.Settings);
+        Assert.StartsWith("on 2 ", w.Sim.Describe(w.Sim.B, Folder));
+        Assert.EndsWith("Size=Large", w.Sim.Describe(w.Sim.B, Folder));
+    }
+
+    [Fact]
+    public void JournalLockedForLong_SaysSo_AndGoesWhenHebeIsTurnedOff()
+    {
+        using var w = new World();
+        w.Start();
+        using (File.OpenRead(w.Temp[@"config\journal.json"]))
+        {
+            w.Run(60);
+            Assert.Contains("stuck", w.Said);
+        }
+        w.Swap.Close();
+        Assert.False(w.Journal.Exists);
+    }
 }

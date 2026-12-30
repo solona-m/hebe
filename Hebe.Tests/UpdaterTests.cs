@@ -683,4 +683,85 @@ public class UpdaterTests
         Assert.Equal("1.0.0", s.VersionOf());
         Assert.Equal(0, s.Downloads);
     }
+
+    [Fact] // [AC-hebe-core-14]
+    public void HeliosphereTakesOver_WhilePuttingBack_OtherModsStillUpdate()
+    {
+        const string Rose = "Rose - by Solona";
+        var bad = V2();
+        bad.Broken = true;
+        using var s = new Site().Publish("iris", bad).Publish("rose", V2(Rose, "https://solona.art/mods/rose/")).Install(V1());
+        s.Sim.HoldAfterAdd = true;
+        s.Begin().Run(5);
+        Assert.True(s.Swap.Busy);
+        File.WriteAllText(Path.Combine(s.Mods, Iris, "heliosphere.json"), "{}");
+        s.Sim.HoldAfterAdd = false;
+        s.Sim.LetGo();
+        s.Install(V1(Rose, "https://solona.art/mods/rose/"));
+        s.Run(60);
+        Assert.Equal("2.0.0", s.VersionOf(Rose));
+        Assert.Null(s.View());
+        Assert.Equal(["updated Rose - by Solona"], s.Notices.Said.Where(n => n.StartsWith("updated")));
+    }
+
+    [Fact]
+    public void PutBackSlowlyAtStart_HebeKnowsTheModAgain()
+    {
+        using var s = new Site().Publish("iris", V1()).Install(V1());
+        var ws = new Workspace(s.Mods);
+        ws.Create();
+        Directory.CreateDirectory(Path.GetDirectoryName(ws.Old(Iris))!);
+        Directory.Move(ws.Mod(Iris), ws.Old(Iris));
+        s.Sim = s.Sim.Restart();
+        using (File.OpenRead(Path.Combine(ws.Old(Iris), "a.txt")))
+        {
+            s.Begin().Run(5);
+            Assert.Null(s.View());
+        }
+        s.Run();
+        Assert.Equal("Hebe: up to date (1.0.0)", s.View()!.Text);
+    }
+
+    [Fact]
+    public void HolderGone_NextWaitStartsAnew()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.Sim.Temporary.Add(Iris);
+        s.Begin().Run();
+        Assert.NotNull(s.Config.Mods[Iris].WaitingSince);
+        using (File.OpenRead(Path.Combine(s.Mods, Iris, "a.txt")))
+        {
+            s.Sim.Temporary.Clear();
+            s.Run();
+            Assert.Equal("1.0.0", s.VersionOf());
+            Assert.Null(s.Config.Mods[Iris].WaitingSince);
+        }
+    }
+
+    [Fact]
+    public void SettingsFolderNotWritable_SaysThat()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        Directory.CreateDirectory(s.Temp[@"config\journal.json.new"]);   // the journal can't be written
+        s.Begin().Run(400);
+        Assert.Contains("settings folder", Assert.Single(s.Notices.Said));
+        Assert.Contains("settings folder", s.View()!.Text);
+        Assert.Equal("1.0.0", s.VersionOf());
+    }
+
+    [Fact] // [AC-hebe-core-10]
+    public void SeveralSuggestions_AskedOnlyWhenOneIsNewer()
+    {
+        // first alone, so its hash is remembered; then a second mod with the same name appears
+        using var s = new Site().Publish("iris", V1()).Install(V1(site: "")).Begin().Run();
+        s.Publish("iris-two", V1().File("other.txt", "another mod")).Later(TimeSpan.FromHours(5));
+        Assert.Null(s.View());
+        s.Publish("iris-two", V2()).Later(TimeSpan.FromHours(5));
+        var offers = s.View()!.Suggestions;
+        Assert.Equal(2, offers.Count);
+        s.Updater.Confirm(Iris, offers.Single(o => o.Version == "1.0.0").Key);
+        s.Run();
+        Assert.Equal(0, s.Downloads);
+        Assert.Equal("Hebe: up to date (1.0.0)", s.View()!.Text);
+    }
 }
