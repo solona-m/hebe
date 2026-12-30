@@ -229,11 +229,14 @@ public sealed class Updater : IDisposable
         foreach (var mod in which.ToList())
         {
             config.Mods.TryGetValue(mod.Folder, out var known);
-            if (known?.Refused == true || source.Match(mod, known?.ConfirmedKey) is not MatchResult.Found { Offer: var offer } || !offer.Auto) continue;
-            if (UpdateRules.AsksAuthor(mod.Author, offer) && known?.AuthorAccepted != true) continue;
+            if (known?.Refused == true) continue;
+            var match = source.Match(mod, known?.ConfirmedKey);
+            // a copy still to be asked about is remembered too, so a new pack with the same version is noticed there as well
+            var offer = match switch { MatchResult.Found f => f.Offer, MatchResult.Suggest { Offers: [var only] } => only, _ => null };
+            if (offer is not { Auto: true }) continue;
             bool newer = IsNewer(mod, offer);
             if (known?.BaselineSha == null) { (known ??= Record(mod.Folder)).BaselineSha = offer.Sha256; saveWanted = true; }
-            if (!newer) continue;
+            if (!newer || match is not MatchResult.Found || (UpdateRules.AsksAuthor(mod.Author, offer) && known.AuthorAccepted != true)) continue;
             var mode = ModeOf(mod.Folder);
             if (mode == UpdateMode.Automatic) Enqueue(mod, offer, false);
             else if (mode == UpdateMode.NotifyOnly && announced.Add((mod.Folder, offer.Sha256))) news.Add((mod.Folder, ModViews.Shown(offer, mod)));
@@ -484,7 +487,8 @@ public sealed class Updater : IDisposable
             config.Mods.TryGetValue(mod.Folder, out var r);
             var match = source.Match(mod, r?.ConfirmedKey);
             var offer = (match as MatchResult.Found)?.Offer;
-            var facts = new ModFacts(mod, match, r, offer != null && IsNewer(mod, offer), offer != null && TriedToday(mod.Folder, offer), problems.TryGetValue(mod.Folder, out var p) ? p : null, Progress(mod.Folder));
+            bool newer = match switch { MatchResult.Found f => IsNewer(mod, f.Offer), MatchResult.Suggest s => s.Offers.Any(o => IsNewer(mod, o)), _ => false };
+            var facts = new ModFacts(mod, match, r, newer, offer != null && TriedToday(mod.Folder, offer), problems.TryGetValue(mod.Folder, out var p) ? p : null, Progress(mod.Folder));
             if (ModViews.Of(facts, source.DisplayName) is { } v) next[mod.Folder] = v;
         }
         views = next;

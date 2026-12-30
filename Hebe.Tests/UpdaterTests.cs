@@ -664,4 +664,23 @@ public class UpdaterTests
         Assert.True(!Directory.Exists(trash) || !Directory.EnumerateFileSystemEntries(trash).Any());
         Assert.Empty(new Workspace(s.Mods).SetAside());
     }
+
+    [Theory] // [AC-hebe-core-10]
+    [InlineData("", "Solona")]
+    [InlineData("https://solona.art/mods/iris/", "Someone")]
+    public void Questions_OnlyWhenTheSiteIsNewer(string site, string author)
+    {
+        using var s = new Site().Publish("iris", V1());
+        var mine = V1(site: site);
+        mine.Author = author;
+        s.Install(mine).Begin().Run();
+        Assert.Empty(s.Updater.Settings.Questions);
+        Assert.Null(s.View());
+        s.Publish("iris", V1().File("b.txt", "same version, new pack")).Later(TimeSpan.FromHours(5));
+        Assert.Single(s.Updater.Settings.Questions);
+        s.Publish("iris", V2()).Later(TimeSpan.FromHours(5));
+        Assert.Single(s.Updater.Settings.Questions);
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Equal(0, s.Downloads);
+    }
 }

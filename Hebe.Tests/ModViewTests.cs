@@ -43,9 +43,11 @@ public class ModViewTests
         Is(View(newer: true, problem: UpdateProblem.Network), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Network)}.", "update page choice");
         Is(View(newer: true, tried: true, problem: UpdateProblem.BadPack), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.BadPack)}.", "page choice");
         Is(View(newer: true, tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", "page choice");
-        Is(View(author: "Someone"), "This copy says it is by Someone, not Solona. Update it from solona.art?", "author");
+        Is(View(author: "Someone", newer: true), "This copy says it is by Someone, not Solona. Update it from solona.art?", "author");
         Is(View(author: "Someone", version: "2.0.0", record: new() { AuthorAccepted = true }), "Hebe: up to date (2.0.0)", "reinstall choice");
-        Is(View(site: ""), "Is this Iris from solona.art?", "suggest");
+        Is(View(site: "", newer: true), "Is this Iris from solona.art?", "suggest");
+        Assert.Null(View(author: "Someone"));   // nothing newer, nothing to ask
+        Assert.Null(View(site: ""));
         Is(View(site: "https://solona.art/mods/bundle/"), "Hebe can't update this mod by itself.", "page");
         Is(View(record: new() { Refused = true }), "Hebe leaves this copy alone, as you asked.", "again");
         Is(View(site: "", record: new() { Refused = true }), "Hebe leaves this copy alone, as you asked.", "again");

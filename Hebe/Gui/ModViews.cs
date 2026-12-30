@@ -19,12 +19,13 @@ public static class ModViews
         string name = Short(mod.Name);
         if (f.Match is MatchResult.None) return null;
         if (record?.Refused == true) return new ModView(mod.Folder, name, "Hebe leaves this copy alone, as you asked.") { CanAskAgain = true };
+        // a question is only worth asking when the answer would change something
         if (f.Match is MatchResult.Suggest { Offers: var offers })
-            return new ModView(mod.Folder, name, offers.Count == 1 ? $"Is this {Shown(offers[0], mod)} from {source}?" : $"Is this one of these mods from {source}?") { Suggestions = offers };
+            return !f.IsNewer ? null : new ModView(mod.Folder, name, offers.Count == 1 ? $"Is this {Shown(offers[0], mod)} from {source}?" : $"Is this one of these mods from {source}?") { Suggestions = offers };
         var offer = ((MatchResult.Found)f.Match).Offer;
         if (!offer.Auto) return new ModView(mod.Folder, name, "Hebe can't update this mod by itself.") { Page = offer.Page };
         if (UpdateRules.AsksAuthor(mod.Author, offer) && record?.AuthorAccepted != true)
-            return new ModView(mod.Folder, name, $"This copy says it is by {Short(mod.Author)}, not {offer.Author}. Update it from {source}?") { AsksAuthor = true };
+            return !f.IsNewer ? null : new ModView(mod.Folder, name, $"This copy says it is by {Short(mod.Author)}, not {offer.Author}. Update it from {source}?") { AsksAuthor = true };
 
         var view = new ModView(mod.Folder, name, "") { HasChoice = true, Choice = record?.Choice };
         if (f.Job is { } job)

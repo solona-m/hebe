@@ -26,7 +26,7 @@ To be told instead, choose **Notify only** in Penumbra's Settings, under Hebe. Y
 
 ## Good to know
 
-- Hebe asks first when a copy names another author, or doesn't say it is from solona.art.
+- When solona.art has a newer version, Hebe asks first if your copy names another author or doesn't say it is from solona.art.
 - Mods kept by Heliosphere are left alone, whatever they are.
 - After an update, Penumbra selects the updated mod in its list. Plugins can't change that.
 - You see the new version after a redraw or a zone change.
