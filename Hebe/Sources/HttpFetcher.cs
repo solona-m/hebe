@@ -105,7 +105,7 @@ public sealed class HttpFetcher : IDisposable
         var buffer = new byte[1 << 16];
         long total = 0;
         int n;
-        while ((n = await body.ReadAsync(buffer, quiet.Token).ConfigureAwait(false)) > 0)
+        while ((n = await Read().ConfigureAwait(false)) > 0)
         {
             quiet.CancelAfter(stall);
             if ((total += n) > max) throw new UpdateException(UpdateProblem.Mismatch, "larger than announced");
@@ -113,6 +113,13 @@ public sealed class HttpFetcher : IDisposable
             each?.Invoke(buffer.AsMemory(0, n), total);
         }
         return total;
+
+        // a broken connection is the network's, unlike a failed write into the file
+        async ValueTask<int> Read()
+        {
+            try { return await body.ReadAsync(buffer, quiet.Token).ConfigureAwait(false); }
+            catch (IOException e) { throw new UpdateException(UpdateProblem.Network, e.Message, e); }
+        }
     }
 
     public void Dispose() => http.Dispose();

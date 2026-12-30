@@ -18,11 +18,16 @@ public sealed record SavedCollection(Guid Id, ModSettings? Settings);
 public sealed record SwapRecord(string ModRoot, string Folder, SwapStage Stage, string FeedSha, string OldName, string NewVersion, string ListPath,
                                 bool ListNameIsDefault, List<SavedCollection> Collections)
 {
+    /// <summary>The settings are back and Penumbra had time to save them: a later start only tidies up.</summary>
+    public bool Restored { get; init; }
+
     /// <summary>The names are used as paths, so a record from a damaged file must not lead anywhere else.</summary>
     public bool IsSane() => ModRoot is { Length: > 0 } && Path.IsPathFullyQualified(ModRoot) && Folder != null && PackPaths.Safe(Folder) == Folder && !Folder.Contains('\\')
                             && FeedSha != null && OldName != null && NewVersion != null && ListPath != null && Collections != null && Enum.IsDefined(Stage)
                             && Collections.All(c => c != null && (c.Settings == null || (c.Settings.Options != null && c.Settings.Options.Values.All(o => o != null))));
 }
+
+public enum JournalState { None, Good, Damaged, InUse }
 
 /// <summary>The one journal file. A write is flushed to disk before it replaces the old one, so a failed write changes nothing.</summary>
 public sealed class SwapJournal(string file)
@@ -46,11 +51,16 @@ public sealed class SwapJournal(string file)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>Null when there is none, or it can't be read or trusted.</summary>
-    public SwapRecord? Load()
+    /// <summary>A file that is only in use is <see cref="JournalState.InUse"/>, never taken for damaged: it holds the player's settings.</summary>
+    public (JournalState State, SwapRecord? Record) Load()
     {
-        try { return JsonSerializer.Deserialize<SwapRecord>(File.ReadAllBytes(file)) is { } r && r.IsSane() ? r : null; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException) { return null; }
+        if (!Exists) return (JournalState.None, null);
+        try
+        {
+            return JsonSerializer.Deserialize<SwapRecord>(File.ReadAllBytes(file)) is { } r && r.IsSane() ? (JournalState.Good, r) : (JournalState.Damaged, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (JournalState.InUse, null); }
+        catch (Exception e) when (e is JsonException or NotSupportedException) { return (JournalState.Damaged, null); }
     }
 
     public bool Delete()

@@ -144,6 +144,7 @@ internal sealed class PenumbraSim(string root) : IPenumbra
 
     public void SetEnabled(Guid collection, string folder, bool enabled)
     {
+        Check("SetEnabled");
         Writes.Add($"enabled {folder} {enabled}");
         OwnOf(collection, folder).Enabled = enabled;
         Apply(Of(collection), folder);
@@ -153,6 +154,7 @@ internal sealed class PenumbraSim(string root) : IPenumbra
 
     public void SetOptions(Guid collection, string folder, string group, IReadOnlyList<string> options)
     {
+        Check("SetOptions");
         Writes.Add($"options {folder} {group}={string.Join(",", options)}");
         int i = mods[folder].Groups.FindIndex(g => g.Name == group);
         var g = mods[folder].Groups[i];

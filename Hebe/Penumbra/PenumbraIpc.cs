@@ -38,7 +38,7 @@ public sealed class PenumbraIpc : IPenumbra, IDisposable
 
     private bool? usable;
     private bool registered;
-    private DateTime askAgain;
+    private DateTime askAgain, registerAgain;
 
     public event Action<string>? ModAdded;
     public event Action<string>? ModDeleted;
@@ -69,8 +69,8 @@ public sealed class PenumbraIpc : IPenumbra, IDisposable
         unregisterSection = pi.GetIpcSubscriber<Action, int>("Penumbra.UnregisterSettingsSection");
         openWindow = pi.GetIpcSubscriber<int, string, string, int>("Penumbra.OpenMainWindow.V5");
 
-        Listen(pi.GetIpcSubscriber<object>("Penumbra.Initialized"), guard.Wrap("Initialized", () => { (usable, registered) = (null, false); }));
-        Listen(pi.GetIpcSubscriber<object>("Penumbra.Disposed"), guard.Wrap("Disposed", () => { (usable, registered) = (null, false); }));
+        Listen(pi.GetIpcSubscriber<object>("Penumbra.Initialized"), guard.Wrap("Initialized", () => { (usable, registered, registerAgain) = (null, false, default); }));
+        Listen(pi.GetIpcSubscriber<object>("Penumbra.Disposed"), guard.Wrap("Disposed", () => { (usable, registered, registerAgain) = (null, false, default); }));
         Listen(pi.GetIpcSubscriber<string, object>("Penumbra.ModAdded"), guard.Wrap<string>("ModAdded", f => ModAdded?.Invoke(f)));
         Listen(pi.GetIpcSubscriber<string, object>("Penumbra.ModDeleted"), guard.Wrap<string>("ModDeleted", f => ModDeleted?.Invoke(f)));
         Listen(pi.GetIpcSubscriber<string, string, object>("Penumbra.ModMoved"), guard.Wrap<string, string>("ModMoved", (a, b) => ModMoved?.Invoke(a, b)));
@@ -101,9 +101,9 @@ public sealed class PenumbraIpc : IPenumbra, IDisposable
     /// <summary>Every frame: puts Hebe's section in Penumbra's settings, once for each time Penumbra starts.</summary>
     public void KeepSection()
     {
-        if (registered || !Usable) return;
-        registered = true;
-        try { registerSection.InvokeFunc(draw); }
+        if (registered || !Usable || DateTime.UtcNow < registerAgain) return;
+        registerAgain = DateTime.UtcNow.AddSeconds(5);
+        try { registered = registerSection.InvokeFunc(draw) == Success; }
         catch (Exception e) when (e is not OutOfMemoryException) { log($"Penumbra didn't take the settings section: {e.Message}"); }
     }
 

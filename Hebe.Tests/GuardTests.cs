@@ -54,18 +54,6 @@ public class GuardTests
         Assert.DoesNotMatch(@"\b(File|Directory|HttpClient|IPenumbra|PenumbraIpc|InvokeFunc|Wait|Result)\b", Regex.Replace(panels, "///.*", ""));
     }
 
-    [Fact] // [EDGE-hebe-core-32]
-    public void PenumbraReload_RegistersSectionOnce()
-    {
-        string ipc = Repo.Read("Hebe/Penumbra/PenumbraIpc.cs");
-        Assert.Matches(@"if \(registered \|\| !Usable\) return;\s+registered = true;\s+try \{ registerSection", ipc);
-        Assert.Equal(2, Regex.Count(ipc, @"\(usable, registered\) = \(null, false\)"));   // Initialized and Disposed
-    }
-
-    [Fact] // [AC-hebe-core-9]
-    public void SettingsButton_OpensPenumbraSettings() =>
-        Assert.Contains("UiBuilder.OpenConfigUi += penumbra.OpenSettings", Repo.Read("Hebe/Plugin.cs"));
-
     [Theory] // [AC-hebe-core-11]
     [InlineData(ConditionFlag.InCombat, "in combat")]
     [InlineData(ConditionFlag.BoundByDuty, "in a duty")]

@@ -72,7 +72,11 @@ public sealed class PenumbraPanels(Updater updater, Action<string> openPage, Act
         ImGui.SameLine();
         Wrapped(s.Status);
         if (s.Questions.Count == 0) return;
-        ImGui.TextUnformatted("Needs your answer:");
+        // an old library can have hundreds: closed until wanted, and never taller than ten lines
+        using var tree = ImRaii.TreeNode($"Needs your answer ({s.Questions.Count})###questions");
+        if (!tree) return;
+        using var list = ImRaii.Child("list", new System.Numerics.Vector2(0, ImGui.GetFrameHeightWithSpacing() * Math.Min(10, s.Questions.Count) + 4));
+        if (!list) return;
         foreach (var (folder, name) in s.Questions)
         {
             using var one = ImRaii.PushId(folder);

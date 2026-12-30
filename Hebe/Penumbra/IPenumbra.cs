@@ -6,7 +6,8 @@ public sealed record ModSettings(bool Enabled, int Priority, Dictionary<string, 
 /// <summary>
 /// What Hebe asks of Penumbra. Folder names are Penumbra's exact ones: it stores settings under them, capitals
 /// included. Every call may throw, and "true" from <see cref="Reload"/> and <see cref="Add"/> only means they returned:
-/// Penumbra reports success for a mod it couldn't load, so read <see cref="Mods"/> afterwards. Game thread only.
+/// Penumbra reports success for a mod it couldn't load, so read <see cref="Mods"/> afterwards. Game thread only,
+/// except <see cref="Supports"/>, which only looks names up in a fixed set.
 /// </summary>
 public interface IPenumbra
 {

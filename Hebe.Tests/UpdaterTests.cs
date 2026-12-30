@@ -580,4 +580,88 @@ public class UpdaterTests
     [Fact]
     public void Notice_FiveNamesAndMore() =>
         Assert.Equal("1\n2\n3\n4\n5\nand 2 more", NoticeText.Names(Enumerable.Range(1, 7).Select(i => ("f", i.ToString())).ToList()));
+
+    [Fact] // [AC-hebe-core-10]
+    public void Suggestion_RefusedByMistake_CanBeUndone()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1(site: "")).Begin().Run();
+        Assert.Single(s.View()!.Suggestions);
+        s.Updater.Refuse(Iris);
+        s.Run();
+        Assert.True(s.View()!.CanAskAgain);
+        Assert.Empty(s.Updater.Settings.Questions);
+        s.Updater.AskAgain(Iris);
+        s.Run();
+        Assert.Single(s.View()!.Suggestions);
+        Assert.Equal("1.0.0", s.VersionOf());
+    }
+
+    [Theory] // [AC-hebe-core-1]
+    [InlineData("blocked")]
+    [InlineData("failed")]
+    [InlineData("removed")]
+    [InlineData("never")]
+    public void FirstUpdateIsAnnounced_WhateverHappensToTheSecond(string second)
+    {
+        const string Rose = "Rose - by Solona";
+        using var s = new Site().Publish("iris", V2()).Publish("rose", V2(Rose, "https://solona.art/mods/rose/")).Install(V1()).Install(V1(Rose, "https://solona.art/mods/rose/"));
+        int downloads = 0;
+        s.DuringDownload = () =>
+        {
+            if (++downloads != 2) return;
+            string other = s.VersionOf() == "2.0.0" ? Rose : Iris;
+            if (second == "blocked") s.Sim.Temporary.Add(other);
+            if (second == "failed") s.Packs.Clear();
+            if (second == "removed") { Directory.Delete(Path.Combine(s.Mods, other), true); s.Updater.ModDeleted(other); }
+            if (second == "never") s.Updater.Choose(other, UpdateMode.Never);
+        };
+        s.Begin().Run(60);
+        Assert.Equal(2, downloads);
+        Assert.Single(s.Notices.Said, n => n.StartsWith("updated "));
+    }
+
+    [Fact] // [EDGE-hebe-core-14]
+    public void CutDownload_KeepsTheHash_TriesAtTheNextCheck()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.Config.Mods[Iris] = new ModRecord { BaselineSha = FeedTests.Sha1 };
+        s.DuringDownload = () => throw new HttpRequestException("cut");
+        s.Begin().Run();
+        Assert.Equal(1, s.Downloads);
+        Assert.Equal(FeedTests.Sha1, s.Config.Mods[Iris].BaselineSha);
+        Assert.Null(s.Config.Mods[Iris].TriedSha);
+        Assert.Equal("1.0.0", s.VersionOf());
+        s.DuringDownload = null;
+        s.Later(TimeSpan.FromHours(4));
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact]
+    public void RenamedFolder_KeepsTheChoice()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.Config.Mods[Iris] = new ModRecord { Choice = UpdateMode.Never };
+        s.Begin().Run();
+        Directory.Move(Path.Combine(s.Mods, Iris), Path.Combine(s.Mods, "Mine"));
+        s.Sim = s.Sim.Restart();
+        s.Updater.ModMoved(Iris, "Mine");
+        Assert.Equal(UpdateMode.Never, s.Run().Config.Mods["Mine"].Choice);
+        Assert.False(s.Config.Mods.ContainsKey(Iris));
+        Assert.Equal(0, s.Downloads);
+    }
+
+    [Fact]
+    public void Batch_OldVersionsGoAsItRuns()
+    {
+        const string Rose = "Rose - by Solona";
+        using var s = new Site().Publish("iris", V2()).Publish("rose", V2(Rose, "https://solona.art/mods/rose/")).Install(V1()).Install(V1(Rose, "https://solona.art/mods/rose/"));
+        s.NotNow = null;
+        int downloads = 0;
+        s.DuringDownload = () => { if (++downloads == 2) s.NotNow = "in combat"; };   // the second one waits
+        s.Begin().Run(30);
+        Assert.Equal(2, downloads);
+        var trash = Path.Combine(s.Mods, ".hebe", "trash");
+        Assert.True(!Directory.Exists(trash) || !Directory.EnumerateFileSystemEntries(trash).Any());
+        Assert.Empty(new Workspace(s.Mods).SetAside());
+    }
 }

@@ -23,10 +23,17 @@ public sealed record PackMeta(string Name, string Author, string Version, string
         return new PackMeta(Text("Name"), Text("Author"), Text("Version"), Text("Website"), version, features);
     }
 
+    /// <summary>Reads a file that Penumbra may be writing or compressing.</summary>
+    public static string ReadShared(string file)
+    {
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }
+
     /// <summary>Null when the folder has no readable meta.json.</summary>
     public static PackMeta? OfFolder(string folder)
     {
-        try { return Read(File.ReadAllBytes(Path.Combine(folder, "meta.json"))); }
+        try { return Read(System.Text.Encoding.UTF8.GetBytes(ReadShared(Path.Combine(folder, "meta.json")))); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 }

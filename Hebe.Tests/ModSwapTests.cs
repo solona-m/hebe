@@ -45,8 +45,8 @@ public class ModSwapTests
         {
             var s = new ModSwap(Sim, Journal, () => Now, _ => { }, _ => Sleeps++, at => { if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
             s.Installed += (f, sha) => Said.Add("installed " + sha);
-            s.Undone += f => Said.Add("undone");
-            s.Stuck += f => Said.Add("stuck");
+            s.Undone += (f, why) => Said.Add("undone");
+            s.Stuck += (f, why) => Said.Add("stuck");
             return s;
         }
 
@@ -341,12 +341,12 @@ public class ModSwapTests
         FileStream? hold = null;
         var swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "added") hold = File.OpenRead(w.Temp[@"config\journal.json"]); });
         swap.Installed += (_, _) => w.Said.Add("installed");
-        swap.Stuck += _ => w.Said.Add("stuck");
+        swap.Stuck += (_, why) => w.Said.Add("stuck " + why);
         w.Swap = swap;
         w.Start();
         w.Run(20);
         w.AssertNew();
-        Assert.Equal(["stuck"], w.Said);
+        Assert.Equal(["stuck Disk"], w.Said);
         Assert.True(File.Exists(Path.Combine(w.Space.Old(Folder), "old.txt")));
         hold!.Dispose();
         w.Restart();
@@ -395,8 +395,7 @@ public class ModSwapTests
         Assert.Throws<SwapStopped>(() => w.Start());
         File.WriteAllText(w.Temp[@"config\journal.json"], "{\"ModRoot\":");
         w.Restart();
-        w.Sim = w.Sim.Restart();
-        w.AssertOld();
+        w.AssertOld();   // also listed again: Penumbra started while the folder was away
         Assert.False(w.Journal.Exists);
     }
 
@@ -408,7 +407,7 @@ public class ModSwapTests
     {
         using var w = new World();
         w.Journal.Save(new SwapRecord(w.Space.ModRoot, folder, SwapStage.Swapping, "", "", "", "", true, []));
-        Assert.Null(w.Journal.Load());
+        Assert.Equal((JournalState.Damaged, null), w.Journal.Load());
     }
 
     [Fact] // [EDGE-hebe-core-31]
@@ -440,5 +439,195 @@ public class ModSwapTests
         Assert.True(w.IsNew);
         Assert.Empty(w.Sim.Writes);
         Assert.Empty(w.Space.SetAside());
+    }
+
+    private static void Until(World w, string step) { w.StopAt = step; Assert.Throws<SwapStopped>(() => { w.Start(); w.Run(); }); }
+
+    [Fact]
+    public void JournalInUseAtTheEnd_DeletedLater()
+    {
+        using var w = new World();
+        w.Start();
+        w.Run(5);
+        using (File.OpenRead(w.Temp[@"config\journal.json"])) { w.Run(30); Assert.True(w.Swap.Busy); }
+        w.Run();
+        Assert.False(w.Journal.Exists);
+        Assert.False(w.Swap.Busy);
+    }
+
+    [Fact]
+    public void JournalInUseAtStart_WaitsAndKeepsTheSettings()
+    {
+        using var w = new World();
+        Until(w, "swapped");
+        w.Sim = w.Sim.Restart();
+        w.Swap = w.Make();
+        using (new FileStream(w.Temp[@"config\journal.json"], FileMode.Open, FileAccess.Read, FileShare.None)) Assert.False(w.Swap.Recover());
+        Assert.True(w.Swap.Recover());
+        w.Run();
+        w.AssertNew();
+    }
+
+    [Fact] // [EDGE-hebe-core-42]
+    public void NoJournal_OldInUse_ComesBackLater()
+    {
+        using var w = new World();
+        Until(w, "old set aside");
+        w.Journal.Delete();
+        w.Sim = w.Sim.Restart();
+        w.Swap = w.Make();
+        using (File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt")))
+        {
+            Assert.True(w.Swap.Recover());
+            w.Run(5);
+            Assert.False(Directory.Exists(w.Space.Mod(Folder)));
+        }
+        w.Run();
+        w.AssertOld();
+    }
+
+    [Fact] // [EDGE-hebe-core-52]
+    public void ModDeletedAfterSwapped_OldInUse_StillNotBroughtBack()
+    {
+        using var w = new World();
+        Until(w, "swapped");
+        DeleteFolder(w.Space.Mod(Folder));
+        using (File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt")))
+        {
+            w.Sim = w.Sim.Restart();
+            w.Swap = w.Make();
+            Assert.True(w.Swap.Recover());
+            w.Run(5);
+            Assert.True(w.Journal.Exists);   // it is what says "don't put it back"
+        }
+        w.Restart();
+        Assert.False(Directory.Exists(w.Space.Mod(Folder)));
+        Assert.Empty(w.Space.SetAside());
+    }
+
+    [Fact]
+    public void DriveMissingAtStart_Waits_UnlessPenumbraMovedOn()
+    {
+        using var w = new World();
+        Until(w, "swapped");
+        w.Sim = w.Sim.Restart();
+        Directory.Move(w.Space.ModRoot, w.Temp["away"]);
+        w.Swap = w.Make();
+        Assert.False(w.Swap.Recover());
+        Assert.True(w.Journal.Exists);
+        Directory.Move(w.Temp["away"], w.Space.ModRoot);
+        Assert.True(w.Swap.Recover());
+        w.Run();
+        w.AssertNew();
+
+        using var other = new World();
+        Until(other, "swapped");
+        Directory.Move(other.Space.ModRoot, other.Temp["away"]);
+        Directory.CreateDirectory(other.Temp["elsewhere"]);
+        other.Sim.Root = other.Temp["elsewhere"];
+        other.Swap = other.Make();
+        Assert.True(other.Swap.Recover());
+        Assert.False(other.Swap.Busy);
+    }
+
+    [Theory]
+    [InlineData("OwnSettings")]
+    [InlineData("Collections")]
+    [InlineData("SetOptions")]
+    [InlineData("SetEnabled")]
+    [InlineData("ModRoot")]
+    public void OneFailedAnswer_SettingsComeBackLater(string call)
+    {
+        using var w = new World();
+        w.StopAt = "swapped";
+        Assert.Throws<SwapStopped>(() => w.Start());
+        w.Sim = w.Sim.Restart();
+        if (call == "SetEnabled") w.Sim.SetEnabled(w.Sim.A.Id, Folder, false);
+        w.Sim.Throws.Add(call);
+        w.Swap = w.Make();
+        w.Swap.Recover();
+        w.Run(5);
+        w.Sim.Throws.Clear();
+        w.Run();
+        w.AssertNew();
+        Assert.False(w.Swap.Busy);
+    }
+
+    [Fact]
+    public void PenumbraTurnedOffWhileRestoring_SettingsComeBackLater()
+    {
+        using var w = new World();
+        w.StopAt = "swapped";
+        Assert.Throws<SwapStopped>(() => w.Start());
+        w.Sim = w.Sim.Restart();
+        w.Sim.Throws.Add("OwnSettings");
+        w.Swap = w.Make();
+        w.Swap.Recover();
+        w.Run(3);
+        w.Sim.Usable = false;
+        w.Run(100);
+        Assert.True(w.Journal.Exists);
+        w.Sim.Throws.Clear();
+        w.Sim.Usable = true;
+        w.Run();
+        w.AssertNew();
+    }
+
+    [Fact]
+    public void MetaInUseAfterTheSwap_OptionsComeBackLater()
+    {
+        using var w = new World();
+        FileStream? hold = null;
+        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        {
+            if (at == "added") hold = new FileStream(Path.Combine(w.Space.Mod(Folder), "meta.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+        });
+        w.Start();
+        w.Run(5);
+        Assert.True(w.IsNew);   // no needless way back
+        hold!.Dispose();
+        w.Run();
+        w.AssertNew();
+    }
+
+    [Fact]
+    public void OldInUseForLong_ThePlayersLaterChoicesStay()
+    {
+        using var w = new World();
+        FileStream? hold = null;
+        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "swapped") hold = File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt")); });
+        w.Start();
+        w.Run(30);
+        w.Sim.Choose(w.Sim.A, Folder, false, 1, ("Size", ["Tiny"]));
+        hold!.Dispose();
+        w.Restart();
+        Assert.Equal("off 1 Parts=Belt; Size=Tiny", w.Settings);
+        Assert.Empty(w.Space.SetAside());
+    }
+
+    [Fact]
+    public void TurnedOffRightAfter_LaterChoicesStay()
+    {
+        using var w = new World();
+        w.Start();
+        w.Run(3);
+        w.Swap.Close();
+        Assert.False(w.Journal.Exists);
+    }
+
+    [Fact] // [AC-hebe-core-14]
+    public void HeliosphereTakesOver_WhilePuttingBack()
+    {
+        using var w = new World();
+        w.Sim.HoldAfterAdd = true;
+        StartBroken(w);
+        w.Run(3);
+        File.WriteAllText(Path.Combine(w.Space.Mod(Folder), "heliosphere.json"), "{}");
+        w.Sim.LetGo();
+        w.Sim.Writes.Clear();
+        w.Run();
+        Assert.True(File.Exists(Path.Combine(w.Space.Mod(Folder), "heliosphere.json")));
+        Assert.Empty(w.Sim.Writes);
+        Assert.False(w.Swap.Busy);
     }
 }
