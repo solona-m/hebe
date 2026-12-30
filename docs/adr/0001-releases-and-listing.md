@@ -1,0 +1,18 @@
+# ADR 0001: Releases and the plugin listing
+
+**Status:** accepted.
+
+## Decision
+
+- The repository is public, and releases are made by GitHub Actions from tags, as for
+  [Cue-cumber](https://github.com/solona-m/PicklesPlayback/blob/main/docs/adr/0001-public-releases-and-main-listing.md): every action pinned to a
+  commit, the tests and `tools/check-package.ps1` before any release exists. `WorkflowTests` pins those guards.
+- `testing-<n>` makes a prerelease. `v<AssemblyVersion>` makes a stable one, only from `main` and only with an annotated tag.
+- Versions are `yyMM.<commit count>`.
+- `https://dl.solona.info/hebe/<tag>/latest.zip` hands out the release; `/hebe` and `/hebe/icon.png` come from `main`.
+- Hebe is listed in `solona-m/plugins` only after the checks in the game pass (see `docs/design/updates.md`), first as testing only: an
+  updater that replaces folders by itself must not reach everyone unproven.
+
+## Consequences
+
+Listing before a release exists breaks the plugin list's sync for every plugin, so the order is: release, mirror, listing.
