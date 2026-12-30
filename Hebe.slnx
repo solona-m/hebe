@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Hebe/Hebe.csproj" />
+  <Project Path="Hebe.Tests/Hebe.Tests.csproj" />
+</Solution>

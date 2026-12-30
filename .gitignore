@@ -1,0 +1,28 @@
+## Build outputs
+bin/
+obj/
+*.user
+
+## IDE
+.vs/
+.idea/
+*.suo
+
+## OS
+.DS_Store
+Thumbs.db
+
+## AI workflow
+.review-passed
+.qa-evidence/
+.playwright-mcp/
+.workflow-log/
+.pr-ready*
+
+## CI scratch (the workflows download Dalamud and copy the package to the root)
+/dalamud.zip
+/dalamud_dist/
+/latest.zip
+TestResults/
+
+__pycache__/
