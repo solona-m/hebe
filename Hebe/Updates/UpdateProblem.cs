@@ -1,0 +1,32 @@
+namespace Hebe.Updates;
+
+/// <summary>Why an update didn't happen. The player sees <see cref="UpdateProblems.Text"/>.</summary>
+public enum UpdateProblem { Network, NotFound, Mismatch, UnsafeAddress, UnsafePack, BadPack, NeedsNewerPenumbra, NoSpace, Disk, FolderInUse, PenumbraRefused }
+
+public sealed class UpdateException(UpdateProblem problem, string? detail = null, Exception? inner = null)
+    : Exception(detail == null ? problem.ToString() : $"{problem}: {detail}", inner)
+{
+    public UpdateProblem Problem { get; } = problem;
+}
+
+public static class UpdateProblems
+{
+    public static string Text(UpdateProblem p) => p switch
+    {
+        UpdateProblem.Network => "solona.art couldn't be reached",
+        UpdateProblem.NotFound => "the file isn't on solona.art right now",
+        UpdateProblem.Mismatch => "the download didn't match what solona.art announced",
+        UpdateProblem.UnsafeAddress => "the download led somewhere other than solona.art",
+        UpdateProblem.UnsafePack => "the mod file holds something Hebe won't unpack",
+        UpdateProblem.BadPack => "the mod file is damaged",
+        UpdateProblem.NeedsNewerPenumbra => "it needs a newer Penumbra",
+        UpdateProblem.NoSpace => "there isn't enough disk space",
+        UpdateProblem.Disk => "a file couldn't be written",
+        UpdateProblem.FolderInUse => "the mod's folder is in use",
+        UpdateProblem.PenumbraRefused => "Penumbra couldn't load the new version, so the old one is back",
+        _ => "something went wrong",
+    };
+
+    /// <summary>Whether the same file would fail the same way: it is then tried once a day, not at every check.</summary>
+    public static bool IsAboutTheFile(UpdateProblem p) => p is not (UpdateProblem.Network or UpdateProblem.NoSpace or UpdateProblem.Disk or UpdateProblem.FolderInUse);
+}
