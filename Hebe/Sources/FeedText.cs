@@ -12,6 +12,7 @@ public static class FeedText
     public static string Clean(string? text)
     {
         if (string.IsNullOrEmpty(text)) return "";
+        if (!text.AsSpan().ContainsAnyExceptInRange(' ', '~')) return text.Trim();   // plain ASCII, as nearly all names are
         var sb = new StringBuilder(text.Length);
         for (int i = 0; i < text.Length;)
         {

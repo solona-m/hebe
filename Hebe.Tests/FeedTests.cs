@@ -135,4 +135,22 @@ public class FeedTests
         Assert.Equal(2, feed.Slugs.Count());
         Assert.False(Assert.IsType<MatchResult.Found>(feed.Match(Installed("https://solona.art/mods/bundle/"), null)).Offer.Auto);
     }
+
+    [Fact]
+    public void MatchingAWholeLibrary_FitsInAFrame()
+    {
+        var mods = new JsonArray();
+        for (int i = 0; i < 1500; i++) mods.Add(Mod($"m-{i}", $"M {i}", $"M {i} - by Solona"));
+        var root = new JsonObject { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = mods, ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
+        var feed = SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
+        var library = Enumerable.Range(0, 2000).Select(i => new InstalledMod($"f{i}", $"M {i} - by Solona", "Solona", "1", "")).ToList();
+        double best = double.MaxValue;
+        for (int round = 0; round < 10; round++)   // the best of ten, so a busy machine doesn't fail it
+        {
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            Assert.Equal(1500, library.Count(m => feed.Match(m, null) is MatchResult.Suggest));
+            best = Math.Min(best, time.Elapsed.TotalMilliseconds);
+        }
+        Assert.True(best < 8, $"{best:0.0} ms");
+    }
 }

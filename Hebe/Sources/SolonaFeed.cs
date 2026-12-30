@@ -21,6 +21,8 @@ public sealed partial class SolonaFeed
 
     private readonly string download;
     private readonly Dictionary<string, Entry> mods = new(StringComparer.Ordinal);
+    /// <summary>The same entries by the name in the pack: every installed mod is matched again for each change on screen, so this can't be a search.</summary>
+    private ILookup<string, Entry> byPackName = Array.Empty<Entry>().ToLookup(e => e.PackName);
     private readonly Dictionary<string, Entry> hidden = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> renames = new(StringComparer.Ordinal);
 
@@ -52,6 +54,7 @@ public sealed partial class SolonaFeed
                         if (id.ValueKind == JsonValueKind.String && id.GetString() is { } text && Hash().IsMatch(text)) feed.hidden.TryAdd(text, entry with { Slug = text });
             foreach (var r in root.GetProperty("renames").EnumerateObject())
                 if (Slug().IsMatch(r.Name) && r.Value.ValueKind == JsonValueKind.String && r.Value.GetString() is { } to && feed.mods.ContainsKey(to)) feed.renames.TryAdd(r.Name, to);
+            feed.byPackName = feed.mods.Values.ToLookup(e => e.PackName, StringComparer.Ordinal);
             return feed;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
@@ -74,7 +77,7 @@ public sealed partial class SolonaFeed
         if (confirmedKey != null && mods.TryGetValue(confirmedKey, out var confirmed)) return new MatchResult.Found(Make(confirmed, confirmed.Slug));
         string name = FeedText.Clean(mod.Name), author = FeedText.Clean(mod.Author);
         if (name.Length == 0) return new MatchResult.None();
-        var fits = mods.Values.Where(e => e.PackName == name && (author.Length == 0 || e.Author == author)).Select(e => Make(e, e.Slug)).ToList();
+        var fits = byPackName[name].Where(e => author.Length == 0 || e.Author == author).Select(e => Make(e, e.Slug)).ToList();
         return fits.Count > 0 ? new MatchResult.Suggest(fits) : new MatchResult.None();
     }
 
