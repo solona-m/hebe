@@ -27,7 +27,7 @@ public class PictureTests
         return [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, id, 0, 0xFF, 0xFF, 0xC4, 0, 3, 0, .. sof, 0xFF, 0xDA, 0, 2, 9, 9];
     }
 
-    private static Picture P(string slug = "iris", string version = "0123abcd") => Picture.Of(slug, $"img/{slug}/0-480.jpg?v={version}", 480, 270)!;
+    private static Picture P(string slug = "iris", string version = "0123abcd") => Picture.Of("solona.art", slug, version, $"https://solona.art/img/{slug}/0-480.jpg?v={version}", 480, 270)!;
 
     /// <summary>The real class with a pretend site, clock and folder. Each frame waits for the background work, unless a reply is held.</summary>
     private sealed class World : IDisposable
@@ -40,7 +40,8 @@ public class PictureTests
         public readonly List<Task> Work = [];
         private readonly HashSet<Task> stuck = [];
         public Pictures Pictures;
-        public string Folder => Temp["pictures"];
+        private string Root => Temp["pictures"];
+        public string Folder => Path.Combine(Root, "solona.art");
         public string[] Files => Directory.Exists(Folder) ? Directory.EnumerateFiles(Folder).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal).ToArray() : [];
         public int Asked => Http.Requests.Count;
 
@@ -48,7 +49,7 @@ public class PictureTests
         public List<Func<Task>>? Queue;
 
         public World() { Http = new FakeHttp(r => Answer(r)); Pictures = Make(); }
-        private Pictures Make() => new(new HttpFetcher(Http), Folder, () => Now, Background, Log.Add);
+        private Pictures Make() => new(FakeSite.OnlySolonaArt(Http), Root, () => Now, Background, Log.Add);
         private Task Background(Func<Task> work)
         {
             if (Queue != null) { Queue.Add(work); return Task.CompletedTask; }
@@ -97,7 +98,7 @@ public class PictureTests
         mod["picture"] = Json();
         mod["picture"]!["nsfw"] = nsfw;
         var offer = Assert.IsType<MatchResult.Found>(FeedTests.Parse(FeedTests.Feed(mod)).Match(FeedTests.Installed("https://solona.art/mods/iris/"), null)).Offer;
-        Assert.Equal("https://solona.art/" + Src, offer.Picture!.Uri.AbsoluteUri);
+        Assert.Equal("https://solona.art/" + Src, offer.Picture!.Address);
         Assert.Equal((480, 270, "iris.0123abcd.jpg"), (offer.Picture.Width, offer.Picture.Height, offer.Picture.FileName));
     }
 
@@ -347,6 +348,23 @@ public class PictureTests
         Assert.Contains("if (error != null) pictures.Broken(p);", Repo.Read("Hebe/Gui/PenumbraPanels.cs"));
     }
 
+    [Fact] // [EDGE-sources-19]
+    public void OldFiles_MoveToTheirSite()
+    {
+        using var w = new World();
+        string root = Path.GetDirectoryName(w.Folder)!;
+        w.Pictures.Tidy("solona.art");   // nothing there yet
+        Directory.CreateDirectory(root);
+        File.WriteAllBytes(Path.Combine(root, "iris.0123abcd.jpg"), Jpeg());
+        File.WriteAllBytes(Path.Combine(root, "rose.0123abcd.jpg"), Jpeg());
+        using (new FileStream(Path.Combine(root, "rose.0123abcd.jpg"), FileMode.Open, FileAccess.Read, FileShare.None)) w.Pictures.Tidy("solona.art");
+        Assert.Equal(["iris.0123abcd.jpg"], w.Files);
+        Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
+        Assert.Equal(0, w.Asked);
+        Assert.Equal(PictureKind.Ready, w.Open(P("rose")).Kind);   // couldn't be moved, so it is fetched
+        Assert.Equal(1, w.Asked);
+    }
+
     [Fact] // [EDGE-hebe-previews-13]
     public void FolderInUse_UsesWhatIsThere_OrNothing()
     {
@@ -392,7 +410,7 @@ public class PictureTests
         Assert.Equal(PictureKind.None, w.Open(P()).Kind);
         Assert.Equal(1, w.Asked);
         Assert.Empty(w.Log);
-        Assert.Matches(@"penumbra\.Dispose\(\);\s+updater\.Dispose\(\);\s+pictures\.Dispose\(\);\s+http\.Dispose\(\);", Repo.Read("Hebe/Plugin.cs"));
+        Assert.Matches(@"penumbra\.Dispose\(\);\s+updater\.Dispose\(\);\s+pictures\.Dispose\(\);\s+sources\.Dispose\(\);", Repo.Read("Hebe/Plugin.cs"));
     }
 
     // ---- the drawn size

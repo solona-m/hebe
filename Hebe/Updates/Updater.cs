@@ -48,12 +48,12 @@ public sealed class Updater : IDisposable
     }
 
     private readonly IPenumbra penumbra;
-    private readonly IUpdateSource source;
+    private readonly UpdateSources sources;
     private readonly SettingsStore store;
     private readonly ModSwap swap;
     private readonly INotices notices;
     private readonly UpdaterEnvironment env;
-    private readonly InstalledMods reader = new();
+    private readonly InstalledMods reader;
     private readonly CancellationTokenSource closing = new();
     private readonly ConcurrentQueue<Action> inbox = new();
     private readonly List<Job> jobs = [];
@@ -63,6 +63,7 @@ public sealed class Updater : IDisposable
     private readonly List<(string, string)> updated = [], moved = [];
     private readonly DateTime started;
     private Configuration config => store.Current;
+    private IUpdateSource source => sources.All[0];
 
     private Workspace? space;
     private Dictionary<string, InstalledMod> mods = new(StringComparer.Ordinal);
@@ -74,9 +75,10 @@ public sealed class Updater : IDisposable
     private volatile IReadOnlyDictionary<string, Picture> pictures = new Dictionary<string, Picture>();
     private volatile SettingsView settings = SettingsView.Empty;
 
-    public Updater(IPenumbra penumbra, IUpdateSource source, SettingsStore store, ModSwap swap, INotices notices, UpdaterEnvironment env)
+    public Updater(IPenumbra penumbra, UpdateSources sources, SettingsStore store, ModSwap swap, INotices notices, UpdaterEnvironment env)
     {
-        (this.penumbra, this.source, this.store, this.swap, this.notices, this.env) = (penumbra, source, store, swap, notices, env);
+        (this.penumbra, this.sources, this.store, this.swap, this.notices, this.env) = (penumbra, sources, store, swap, notices, env);
+        reader = new InstalledMods(sources);
         started = env.Now();
         swap.Installed += OnInstalled;
         swap.Undone += OnUndone;
@@ -278,7 +280,7 @@ public sealed class Updater : IDisposable
     // ---- deciding
 
     private Decision Of(InstalledMod mod) => UpdateRules.Decide(new RuleInput(
-        mod, source.Match(mod, store.Mod(mod.Folder)?.ConfirmedKey), store.Mod(mod.Folder), CopyRecord(mod), Modes, jobs.Exists(j => j.Mod.Folder == mod.Folder), env.Now()));
+        mod, sources.Match(mod, store.Mod(mod.Folder)), store.Mod(mod.Folder), CopyRecord(mod), Modes, jobs.Exists(j => j.Mod.Folder == mod.Folder), env.Now()));
 
     private HeliosphereRecord? CopyRecord(InstalledMod mod) => mod.Heliosphere is { } copy ? config.Heliosphere.GetValueOrDefault(copy.Id) : null;
 
@@ -364,13 +366,13 @@ public sealed class Updater : IDisposable
                 ws.Create();
                 if (!ws.ToTrash(ws.Tmp(folder)) || !ws.ToTrash(ws.New(folder))) throw new UpdateException(UpdateProblem.Disk, "leftovers are in use");
                 if (env.FreeSpace(ws.ModRoot) < job.Offer.Size) throw new UpdateException(UpdateProblem.NoSpace);
-                await source.Download(job.Offer, file, new Reporter(p => job.Progress = p), stop).ConfigureAwait(false);
+                await sources.Of(job.Offer.Source)!.Download(job.Offer, file, new Reporter(p => job.Progress = p), stop).ConfigureAwait(false);
                 pack = unpacker.Unpack(file, ws.Tmp(folder), stop);
                 File.Delete(file);
                 if (job.Mod.Heliosphere != null)
                 {
                     // matched by name alone, so the pack itself must lead back to the same mod; and the player must be told of every loss
-                    if (source.Match(new InstalledMod(folder, pack.Name, pack.Author, pack.Version, pack.Website), null) is not MatchResult.Found same || same.Offer.Key != job.Offer.Key)
+                    if (sources.Match(new InstalledMod(folder, pack.Name, pack.Author, pack.Version, pack.Website), null) is not MatchResult.Found same || same.Offer.Key != job.Offer.Key || same.Offer.Source != job.Offer.Source)
                         throw new UpdateException(UpdateProblem.BadPack, "it leads to another mod");
                     groups = ModGroups.OfPack(ws.Tmp(folder)) ?? throw new UpdateException(UpdateProblem.BadPack, "its options can't be read");
                 }

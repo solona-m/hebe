@@ -59,7 +59,7 @@ public class RuleTests
     public void CanMove_BothVersions(string marker, string meta, bool expected)
     {
         var mod = new InstalledMod("f", "n", "Solona", meta, "");
-        Assert.Equal(expected, UpdateRules.CanMove(mod with { Heliosphere = new("id", "n", marker, "sha") }, Offer()));
+        Assert.Equal(expected, UpdateRules.CanMove(mod with { Heliosphere = new("solona.art", "id", "n", marker, "sha") }, Offer()));
         Assert.False(UpdateRules.CanMove(mod, Offer()));
     }
 

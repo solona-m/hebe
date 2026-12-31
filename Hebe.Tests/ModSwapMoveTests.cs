@@ -46,14 +46,14 @@ public partial class ModSwapTests
 
         public ModSwap Make()
         {
-            var s = new ModSwap(Sim, Journal, () => Now, _ => { }, _ => { }, at => { At?.Invoke(at); if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
+            var s = new ModSwap(Sim, FakeSite.Managers, Journal, () => Now, _ => { }, _ => { }, at => { At?.Invoke(at); if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
             s.Installed += r => Said.Add($"installed {r.FeedSha} {r.HeliosphereId}");
             s.Undone += (_, why) => Said.Add("undone " + why);
             s.Abandoned += r => Said.Add($"abandoned {r.Stage} {r.HeliosphereId}");
             return s;
         }
 
-        public SwapStart Start(PackBuilder? pack = null, params LostChoice[] agreed) => Start(new Move(OtherManagers.SolonasCopy(Space.Mod(Hs))!, [], agreed), pack);
+        public SwapStart Start(PackBuilder? pack = null, params LostChoice[] agreed) => Start(new Move(FakeSite.Managers.OwnCopy(Space.Mod(Hs))!, [], agreed), pack);
 
         public SwapStart Start(Move move, PackBuilder? pack = null)
         {
@@ -163,7 +163,7 @@ public partial class ModSwapTests
     public void Move_MarkerChangedAtTheRename_PutBack(bool before)
     {
         using var w = new CopyWorld();
-        var move = new Move(OtherManagers.SolonasCopy(w.Space.Mod(Hs))!, [], [Gone]);
+        var move = new Move(FakeSite.Managers.OwnCopy(w.Space.Mod(Hs))!, [], [Gone]);
         void Change(string folder) => File.WriteAllText(Path.Combine(folder, "heliosphere.json"), PackBuilder.Marker("Iris", "1.0.1"));
         if (before) Change(w.Space.Mod(Hs));
         else w.At = at => { if (at == "old set aside") Change(w.Space.Old(Hs)); };

@@ -2,27 +2,24 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Hebe.Core;
-using Hebe.Sources;
 
 namespace Hebe.Updates;
 
 /// <summary>
 /// Mods that Heliosphere keeps are Heliosphere's: Hebe never updates, suggests or draws on them. Its marker file counts
-/// by itself, readable or not, since many of its folders lack the "hs-" prefix. A folder that can't be read counts too.
-/// The one exception is a copy that is certainly Solona's own (<see cref="SolonasCopy"/>, docs/adr/0004).
+/// by itself, since many of its folders lack the "hs-" prefix. A folder that can't be read counts too. The one exception
+/// is a copy that certainly is by a site's own author (<see cref="OwnCopy"/>, docs/adr/0004).
 /// </summary>
-public static partial class OtherManagers
+public sealed partial class OtherManagers(UpdateSources sources)
 {
     public const string HeliosphereFile = "heliosphere.json";
-    /// <summary>Solona's account on Heliosphere, as every marker file of these mods has it.</summary>
-    public const string SolonasAuthorId = "917b88b2-a25f-40e0-9abf-fcf2650abb1d";
     private const int MaxMarkerBytes = 64 * 1024;
 
     [GeneratedRegex(@"^https?://(www\.)?heliosphere\.app(/|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Website();
 
-    /// <param name="website">The mod's own Website: a folder Hebe moved keeps its "hs-" name, but leads to solona.art.</param>
-    public static bool IsManaged(string folder, string? website = null) => HasMarker(folder) || (HasPrefix(folder) && SolonaFeed.SlugOf(website) == null);
+    /// <param name="website">The mod's own Website: a folder Hebe moved keeps its "hs-" name, but leads to its site.</param>
+    public bool IsManaged(string folder, string? website = null) => HasMarker(folder) || (HasPrefix(folder) && sources.ByWebsite(website) == null);
 
     public static bool HasPrefix(string folder) => Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)).StartsWith("hs-", StringComparison.OrdinalIgnoreCase);
 
@@ -33,10 +30,10 @@ public static partial class OtherManagers
     }
 
     /// <summary>
-    /// Null unless the marker, the mod's meta.json and its Website all say this is a mod of Solona's from Heliosphere. The
+    /// Null unless the marker, the mod's meta.json and its Website all say this is a site's own author's mod from Heliosphere. The
     /// marker alone isn't enough: another author's mod can lie in a folder that still has one.
     /// </summary>
-    public static HeliosphereCopy? SolonasCopy(string folder)
+    public HeliosphereCopy? OwnCopy(string folder)
     {
         if (ReadMarker(folder) is not { } bytes || PackMeta.OfFolder(folder) is not { } meta || !Website().IsMatch(meta.Website)) return null;
         try
@@ -45,9 +42,9 @@ public static partial class OtherManagers
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
             string Text(string name) => doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
             string id = Text("Id"), name = Text("Name"), version = Text("Version");
-            if (!string.Equals(Text("AuthorId"), SolonasAuthorId, StringComparison.OrdinalIgnoreCase) || Text("Variant") != "Default") return null;
+            if (sources.ByHeliosphereAuthor(Text("AuthorId")) is not { } site || Text("Variant") != "Default") return null;
             if (id.Trim().Length == 0 || version.Trim().Length == 0 || FeedText.Clean(name).Length == 0 || PlainName(meta.Name) != FeedText.Clean(name)) return null;
-            return new HeliosphereCopy(id, name, version, Hash(bytes));
+            return new HeliosphereCopy(site.Id, id, name, version, Hash(bytes));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }   // the latter: half an emoji
     }

@@ -48,6 +48,7 @@ public partial class UpdaterTests
         public readonly List<string> Log = [];
         public long Free = long.MaxValue;
         public UpdateMode? OtherDefault;
+        public IUpdateSource[] MoreSites = [];
 
         private readonly List<Task> background = [];
         private Task Background(Func<Task> work) { var t = work(); background.Add(t); return t; }
@@ -123,12 +124,12 @@ public partial class UpdaterTests
         public Site Begin()
         {
             var journal = new SwapJournal(Temp[@"config\journal.json"]);
-            Swap = new ModSwap(Sim, journal, () => Now, Log.Add, _ => { });
-            var http = new HttpFetcher(Http);
-            Pictures = new Pictures(http, Temp[@"config\pictures"], () => Now, Background, Log.Add);
-            IUpdateSource source = new SolonaArtSource(http);
+            IUpdateSource source = new SolonaArtSource(Http);
             if (OtherDefault is { } d) source = new OtherSource(source, d);
-            Updater = new Updater(Sim, source, Store, Swap, Notices,
+            var sources = new UpdateSources([source, .. MoreSites]);
+            Swap = new ModSwap(Sim, new OtherManagers(sources), journal, () => Now, Log.Add, _ => { });
+            Pictures = new Pictures(sources, Temp[@"config\pictures"], () => Now, Background, Log.Add);
+            Updater = new Updater(Sim, sources, Store, Swap, Notices,
                                   new UpdaterEnvironment(() => Now, Background, () => LoggedIn, () => NotNow, _ => Free, Log.Add));
             Sim.Deleted += Updater.ModDeleted;
             Sim.Added += Updater.ModAdded;
@@ -147,12 +148,16 @@ public partial class UpdaterTests
 
     private sealed class OtherSource(IUpdateSource real, UpdateMode mode) : IUpdateSource
     {
-        public string Id => "other";
-        public string DisplayName => "other";
+        public string Id => real.Id;
+        public string DisplayName => real.DisplayName;
         public UpdateMode DefaultMode => mode;
+        public bool HasList => real.HasList;
+        public bool Recognises(string? website) => real.Recognises(website);
         public Task Refresh(CancellationToken ct) => real.Refresh(ct);
         public MatchResult Match(InstalledMod mod, string? key) => real.Match(mod, key);
         public Task Download(Offer o, string f, IProgress<double>? p, CancellationToken ct) => real.Download(o, f, p, ct);
+        public Task<byte[]> FetchPicture(Picture p, CancellationToken ct) => real.FetchPicture(p, ct);
+        public void Dispose() => real.Dispose();
     }
 
     private static PackBuilder V1(string name = Iris, string site = "https://solona.art/mods/iris/") => new PackBuilder { Name = name, Website = site }.Group("Size", "Single", 0, "Small", "Large").File("a.txt", "1");
@@ -175,7 +180,7 @@ public partial class UpdaterTests
     }
 
     [Fact] // [AC-hebe-core-1] [AC-hebe-core-2]
-    public void SolonaArt_DefaultMode_IsAutomatic() => Assert.Equal(UpdateMode.Automatic, new SolonaArtSource(new HttpFetcher(new FakeHttp(_ => new()))).DefaultMode);
+    public void SolonaArt_DefaultMode_IsAutomatic() => Assert.Equal(UpdateMode.Automatic, new SolonaArtSource(new FakeHttp(_ => new())).DefaultMode);
 
     [Fact] // [AC-hebe-core-2]
     public void DefaultMode_ComesFromTheSource()
@@ -621,7 +626,7 @@ public partial class UpdaterTests
         Assert.EndsWith("iris.0123abcd.jpg", s.OpenPage().Path);
         s.Later(Updater.CheckEvery);
         Assert.Equal(PictureTests.Jpeg(id: 9), File.ReadAllBytes(s.OpenPage().Path!));
-        Assert.Equal("iris.89abcdef.jpg", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(s.Temp[@"config\pictures"]))));
+        Assert.Equal("iris.89abcdef.jpg", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(s.Temp[@"config\pictures\solona.art"]))));
         Assert.Equal(0, s.Downloads);
     }
 

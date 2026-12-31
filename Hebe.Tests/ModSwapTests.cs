@@ -44,7 +44,7 @@ public partial class ModSwapTests
 
         public ModSwap Make()
         {
-            var s = new ModSwap(Sim, Journal, () => Now, _ => { }, _ => Sleeps++, at => { if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
+            var s = new ModSwap(Sim, FakeSite.Managers, Journal, () => Now, _ => { }, _ => Sleeps++, at => { if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
             s.Installed += r => Said.Add("installed " + r.FeedSha);
             s.Undone += (f, why) => Said.Add("undone");
             s.Stuck += (f, why) => Said.Add("stuck");
@@ -258,7 +258,7 @@ public partial class ModSwapTests
     public void HeliosphereTakesOver_AtTheRename()
     {
         using var w = new World();
-        var swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        var swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (at == "old set aside") File.WriteAllText(Path.Combine(w.Space.Old(Folder), "heliosphere.json"), "{}");
         });
@@ -340,7 +340,7 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        var swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "added") hold = File.OpenRead(w.Temp[@"config\journal.json"]); });
+        var swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "added") hold = File.OpenRead(w.Temp[@"config\journal.json"]); });
         swap.Installed += _ => w.Said.Add("installed");
         swap.Stuck += (_, why) => w.Said.Add("stuck " + why);
         w.Swap = swap;
@@ -579,7 +579,7 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (at == "added") hold = new FileStream(Path.Combine(w.Space.Mod(Folder), "meta.json"), FileMode.Open, FileAccess.Read, FileShare.None);
         });
@@ -596,7 +596,7 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "swapped") hold = File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt")); });
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "swapped") hold = File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt")); });
         w.Start();
         w.Run(30);
         w.Sim.Choose(w.Sim.A, Folder, false, 1, ("Size", ["Tiny"]));
@@ -637,7 +637,7 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (at != "old set aside") return;
             File.WriteAllText(Path.Combine(w.Space.Old(Folder), "heliosphere.json"), "{}");
@@ -663,7 +663,7 @@ public partial class ModSwapTests
         using var w = new World();
         var said = new List<UpdateProblem>();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (wrong == "in use" && at == "dropped") hold = File.OpenRead(Path.Combine(w.Space.New(Folder), "new.txt"));
         });

@@ -28,6 +28,7 @@ public sealed partial class SolonaFeed
 
     [GeneratedRegex(@"^[a-z0-9-]{1,100}\z")] private static partial Regex Slug();
     [GeneratedRegex(@"^[0-9a-f]{64}\z")] private static partial Regex Hash();
+    [GeneratedRegex(@"^img/([a-z0-9-]{1,100})/[0-9]{1,2}-[0-9]{1,4}\.jpg\?v=([0-9a-f]{8})\z")] private static partial Regex PictureAddress();
     [GeneratedRegex(@"^https?://(www\.)?solona\.art/mods/([a-z0-9-]{1,100})/?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Website();
 
@@ -45,7 +46,7 @@ public sealed partial class SolonaFeed
                 throw new InvalidDataException("no schema");
             if (number != 1) throw new NewerSchemaException();
             var feed = new SolonaFeed(Text(root, "download", 500) ?? "");
-            if (feed.download.Split("{slug}").Length != 2 || !HttpFetcher.IsSafe(feed.Address("x"))) throw new InvalidDataException("bad download address");
+            if (feed.download.Split("{slug}").Length != 2 || !HttpFetcher.IsSafe(feed.Address("x"), SolonaArtSource.Hosts)) throw new InvalidDataException("bad download address");
             foreach (var e in root.GetProperty("mods").EnumerateArray())
                 if (Text(e, "slug", 100) is { } slug && Slug().IsMatch(slug) && Read(e, slug) is { } entry) feed.mods.TryAdd(slug, entry);
             foreach (var e in root.GetProperty("hidden").EnumerateArray())
@@ -69,10 +70,6 @@ public sealed partial class SolonaFeed
 
     public MatchResult Match(InstalledMod mod, string? confirmedKey)
     {
-        // certainly Solona's, so nothing is asked, but only when one mod alone has that name
-        if (mod.Heliosphere is { } copy)
-            return byPlainName[Plain(FeedText.Clean(copy.Name))].ToList() is [{ Auto: true } own] && own.Author == FeedText.Clean(mod.Author)
-                ? new MatchResult.Found(Make(own, own.Slug)) : new MatchResult.None();
         if (SlugOf(mod.Website) is { } slug)
         {
             if (mods.TryGetValue(slug, out var e) || (renames.TryGetValue(slug, out var now) && mods.TryGetValue(now, out e))) return new MatchResult.Found(Make(e, slug));
@@ -86,6 +83,10 @@ public sealed partial class SolonaFeed
         var fits = byPackName[name].Where(e => author.Length == 0 || e.Author == author).Select(e => Make(e, e.Slug)).ToList();
         return fits.Count > 0 ? new MatchResult.Suggest(fits) : new MatchResult.None();
     }
+
+    /// <summary>For one of Solona's mods from Heliosphere: only when one mod alone has that name.</summary>
+    public Offer? MatchCopy(InstalledMod mod) => mod.Heliosphere is { } copy && byPlainName[Plain(FeedText.Clean(copy.Name))].ToList() is [{ Auto: true } own]
+                                                 && own.Author == FeedText.Clean(mod.Author) ? Make(own, own.Slug) : null;
 
     private static string Plain(string name) => name.EndsWith(" - by Solona", StringComparison.Ordinal) ? name[..^12].TrimEnd() : name;
 
@@ -102,10 +103,10 @@ public sealed partial class SolonaFeed
                           // anything but a plain false asks: a stop switch that is misread must stop
                           AskBeforeMove = e.TryGetProperty("askBeforeMove", out var ask) && ask.ValueKind != JsonValueKind.False } : null;
 
-    /// <summary>A bad picture costs the picture only.</summary>
+    /// <summary>A bad picture costs the picture only. The feed also says whether it is NSFW; Hebe shows it either way, because the player has the mod.</summary>
     private static Picture? ReadPicture(JsonElement e, string slug) =>
         e.TryGetProperty("picture", out var p) && Text(p, "src", 200) is { } src && Number(p, "width") is { } width && Number(p, "height") is { } height
-            ? Picture.Of(slug, src, width, height) : null;
+            && PictureAddress().Match(src) is { Success: true } m && m.Groups[1].Value == slug ? Picture.Of(Site, slug, m.Groups[2].Value, "https://solona.art/" + src, width, height) : null;
 
     private static int? Number(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : null;

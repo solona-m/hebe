@@ -29,6 +29,9 @@ public class DecisionTests
         }.ToJsonString());
     }
 
+    private static MatchResult Match(InstalledMod mod, string? confirmed) =>
+        mod.Heliosphere == null ? Feed.Match(mod, confirmed) : Feed.MatchCopy(mod) is { } own ? new MatchResult.Found(own) : new MatchResult.None();
+
     private static readonly (bool, bool)?[] Jobs = [null, (false, false), (true, false), (false, true)];
     private static readonly Old.UpdateMode?[] Choices = [null, Old.UpdateMode.Automatic, Old.UpdateMode.NotifyOnly, Old.UpdateMode.Never];
     private static readonly Func<Old.ModRecord, Old.ModRecord>[] Tried =
@@ -41,7 +44,7 @@ public class DecisionTests
     {
         var modes = new Dictionary<string, UpdateMode> { ["solona.art"] = c.SourceModes.TryGetValue("solona.art", out var m) && m != Old.UpdateMode.Never ? (UpdateMode)(int)m : UpdateMode.Automatic };
         var record = Same.Today(c.Mods.GetValueOrDefault(mod.Folder));
-        return UpdateRules.Decide(new RuleInput(mod, Feed.Match(mod, record?.ConfirmedKey), record, mod.Heliosphere is { } h ? Same.Today(c.Heliosphere.GetValueOrDefault(h.Id)) : null, modes, queued, Now));
+        return UpdateRules.Decide(new RuleInput(mod, Match(mod, record?.ConfirmedKey), record, mod.Heliosphere is { } h ? Same.Today(c.Heliosphere.GetValueOrDefault(h.Id)) : null, modes, queued, Now));
     }
 
     private static void Compare(IEnumerable<Func<(InstalledMod, Old.InstalledMod, Func<Old.Configuration>)>> cases, int atLeast)
@@ -55,7 +58,7 @@ public class DecisionTests
             foreach (var job in Jobs)
             {
                 var c = config();
-                bool matched = Feed.Match(mod, c.Mods.GetValueOrDefault(mod.Folder)?.ConfirmedKey) is MatchResult.Found;
+                bool matched = Match(mod, c.Mods.GetValueOrDefault(mod.Folder)?.ConfirmedKey) is MatchResult.Found;
                 if (job != null && !matched) continue;
                 Interlocked.Increment(ref count);
                 if (wrong.Count < 5 && Same.Differs(Today(mod, c, job != null), mod, feed, config, was, job, Now) is { } differs) wrong.Add($"{job}: {differs}");
@@ -105,7 +108,7 @@ public class DecisionTests
         select (Func<(InstalledMod, Old.InstalledMod, Func<Old.Configuration>)>)(() =>
         {
             const string web = "https://heliosphere.app/mod/abcd";
-            return (new InstalledMod("m", $"[HS] {name}", "Solona", versions.Item2, web) { Heliosphere = new("id", name, versions.Item1, "mine") },
+            return (new InstalledMod("m", $"[HS] {name}", "Solona", versions.Item2, web) { Heliosphere = new("solona.art", "id", name, versions.Item1, "mine") },
                     new Old.InstalledMod("m", $"[HS] {name}", "Solona", versions.Item2, web) { Heliosphere = new("id", name, versions.Item1, "mine") }, () =>
             {
                 var c = new Old.Configuration();
@@ -131,11 +134,13 @@ public class DecisionTests
         var names = new DirectoryInfo(root).EnumerateDirectories().Where(d => !d.Attributes.HasFlag(FileAttributes.Hidden)).Select(d => d.Name).ToList();
 
         var now = DateTime.UtcNow;
+        // nothing reaches the network: the list comes from the file, and any other request fails
+        using var sources = FakeSite.OnlySolonaArt(new FakeHttp(r => r.RequestUri == SolonaArtSource.FeedAddress ? FakeHttp.Bytes(content[1]) : throw new InvalidOperationException(r.RequestUri!.AbsoluteUri)));
+        sources.All[0].Refresh(default).GetAwaiter().GetResult();
         var before = new Old.InstalledMods().Read(root, names);
-        var today = new InstalledMods().Read(root, names);
+        var today = new InstalledMods(sources).Read(root, names);
         Assert.Equal(before.Keys.Order(), today.Keys.Order());
         var oldFeed = new Old.Feed(Old.SolonaFeed.Parse(content[1]));
-        var feed = SolonaFeed.Parse(content[1]);
         var settings = Configuration.Parse(content[0]);
         var modes = new Dictionary<string, UpdateMode> { ["solona.art"] = settings.SourceModes.GetValueOrDefault("solona.art", UpdateMode.Automatic) };
         var wrong = new List<string>();
@@ -144,7 +149,7 @@ public class DecisionTests
         foreach (var (name, mod) in today)
         {
             var record = settings.Mods.GetValueOrDefault(name);
-            var d = UpdateRules.Decide(new RuleInput(mod, feed.Match(mod, record?.ConfirmedKey), record, mod.Heliosphere is { } h ? settings.Heliosphere.GetValueOrDefault(h.Id) : null, modes, false, now));
+            var d = UpdateRules.Decide(new RuleInput(mod, sources.Match(mod, record), record, mod.Heliosphere is { } h ? settings.Heliosphere.GetValueOrDefault(h.Id) : null, modes, false, now));
             verdicts[d.Verdict.ToString()] = verdicts.GetValueOrDefault(d.Verdict.ToString()) + 1;
             if (d.StartsByItself) starts.Add(name);
             if (d.Announces) news.Add(name);
@@ -160,7 +165,7 @@ public class DecisionTests
     private static Decision Of(string site = "https://solona.art/mods/iris/", string name = "Iris - by Solona", string author = "Solona", string version = "1.0.0", ModRecord? record = null, UpdateMode mode = UpdateMode.Automatic)
     {
         var mod = new InstalledMod("m", name, author, version, site);
-        return UpdateRules.Decide(new RuleInput(mod, Feed.Match(mod, record?.ConfirmedKey), record, null, new Dictionary<string, UpdateMode> { ["solona.art"] = mode }, false, Now));
+        return UpdateRules.Decide(new RuleInput(mod, Match(mod, record?.ConfirmedKey), record, null, new Dictionary<string, UpdateMode> { ["solona.art"] = mode }, false, Now));
     }
 
     [Fact] // [AC-sources-5]
@@ -219,9 +224,9 @@ public class DecisionTests
                             foreach (var problem in new UpdateProblem?[] { null, UpdateProblem.Network, UpdateProblem.BadPack })
                                 foreach (var job in new[] { null, new JobProgress("x", true, false), new JobProgress("x", false, false), new JobProgress("x", true, true) })
                                 {
-                                    var mod = new InstalledMod("m", "Iris - by Solona", author, version, site) { Heliosphere = site.Contains("helio") ? new("id", "Iris", version, "s") : null };
+                                    var mod = new InstalledMod("m", "Iris - by Solona", author, version, site) { Heliosphere = site.Contains("helio") ? new("solona.art", "id", "Iris", version, "s") : null };
                                     var record = new ModRecord { Choice = choice, TriedSha = tried ? FeedTests.Sha1 : null, TriedAt = Now };
-                                    var d = UpdateRules.Decide(new RuleInput(mod, Feed.Match(mod, null), record, null, new Dictionary<string, UpdateMode>(), job != null, Now));
+                                    var d = UpdateRules.Decide(new RuleInput(mod, Match(mod, null), record, null, new Dictionary<string, UpdateMode>(), job != null, Now));
                                     if (ModViews.Of(mod, d, problem, job, "solona.art") is not { HasChoice: true } v || d.Verdict == Verdict.StaysWithHeliosphere) { Assert.False(d.MayStart); continue; }
                                     seen++;
                                     Assert.Equal(job != null ? job.CanSkipTheWait && !job.HeldUp : d.MayStart, v.CanUpdate || v.CanReinstall || v.CanMove);

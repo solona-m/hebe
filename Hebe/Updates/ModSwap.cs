@@ -22,7 +22,7 @@ public enum SwapStart
     LosesChoice,
 }
 
-/// <summary>Taking a mod of Solona's over from Heliosphere: the copy as it was scanned, the new pack's groups, and the losses the player agreed to.</summary>
+/// <summary>Taking a mod over from Heliosphere: the copy as it was scanned, the new pack's groups, and the losses the player agreed to.</summary>
 public sealed record Move(HeliosphereCopy Copy, IReadOnlyList<ModGroup> Groups, IReadOnlyList<LostChoice> Agreed);
 
 /// <summary>
@@ -33,7 +33,7 @@ public sealed record Move(HeliosphereCopy Copy, IReadOnlyList<ModGroup> Groups, 
 /// Game thread only; <see cref="Tick"/> every frame.
 /// </summary>
 /// <param name="step">For tests: called between steps, where a crash is imitated.</param>
-public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTime> now, Action<string> log, Action<TimeSpan>? sleep = null, Action<string>? step = null)
+public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJournal journal, Func<DateTime> now, Action<string> log, Action<TimeSpan>? sleep = null, Action<string>? step = null)
 {
     private enum Phase { Idle, PuttingBack, WaitingForPenumbra, Restoring, Finishing, Closing }
 
@@ -86,7 +86,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         {
             if (!penumbra.Mods().TryGetValue(folder, out _) || !Directory.Exists(target)) return SwapStart.NotOurs;
             var installed = PackMeta.OfFolder(target);
-            if (Workspace.IsLink(target) || (move == null ? OtherManagers.IsManaged(target, installed?.Website) : OtherManagers.SolonasCopy(target) != move.Copy)) return SwapStart.NotOurs;
+            if (Workspace.IsLink(target) || (move == null ? managers.IsManaged(target, installed?.Website) : managers.OwnCopy(target) != move.Copy)) return SwapStart.NotOurs;
             var place = penumbra.ListPlace(folder);
             var saved = penumbra.Collections().Select(c => new SavedCollection(c, penumbra.OwnSettings(c, folder))).ToList();
             if (move != null)
@@ -115,7 +115,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         }
         step?.Invoke("old set aside");
         // Heliosphere took the mod over, or updated it, in the last moment
-        bool taken = move == null ? OtherManagers.HasMarker(workspace.Old(folder)) : OtherManagers.SolonasCopy(workspace.Old(folder)) != move.Copy;
+        bool taken = move == null ? OtherManagers.HasMarker(workspace.Old(folder)) : managers.OwnCopy(workspace.Old(folder)) != move.Copy;
         if (taken || (mustBeQuiet && !IsQuiet(workspace.Old(folder))))
         {
             if (Workspace.Move(workspace.Old(folder), target)) End(); else PutBackLater();

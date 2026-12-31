@@ -63,7 +63,7 @@ internal static class Same
         var (hash, hashOf) = d.Remember ? (d.Offer!.Sha256, d.Offer.Key) : (record?.BaselineSha, record?.BaselineKey);
         bool stays = had && (queued!.Value.Swapping || d.Drop == JobDrop.Nothing || (d.Drop == JobDrop.Unasked && queued.Value.Asked));
         string today = Outcome(hash, hashOf, stays || d.StartsByItself, d.Announces, had ? null : d.MayStart,
-                               Show(ModViews.Of(mod, d, null, queued == null ? null : new JobProgress("waiting for its turn", false, false), "solona.art")), d.Picture?.Src);
+                               Show(ModViews.Of(mod, d, null, queued == null ? null : new JobProgress("waiting for its turn", false, false), "solona.art")), d.Picture?.Address.Replace("https://solona.art/", ""));
         return old == today ? null : $"{mod.Folder} ({mod.Name} {mod.Version} by {mod.Author}):\n  old {old}\n  new {today}";
     }
 }

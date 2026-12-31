@@ -165,5 +165,5 @@ public partial class UpdaterTests
         Assert.Empty(s.Sim.Writes);
     }
 
-    private static string? Address(Site s, string folder) => s.Updater.PictureOf(folder)?.Src;
+    private static string? Address(Site s, string folder) => s.Updater.PictureOf(folder)?.Address.Replace("https://solona.art/", "");
 }

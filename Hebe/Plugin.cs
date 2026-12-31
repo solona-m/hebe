@@ -22,7 +22,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] private static ITextureProvider Textures { get; set; } = null!;
 
     private readonly Guarded guard;
-    private readonly HttpFetcher http = new();
+    private readonly UpdateSources sources = new([new SolonaArtSource()]);
     private readonly PenumbraIpc penumbra;
     private readonly Updater updater;
     private readonly Pictures pictures;
@@ -32,14 +32,14 @@ public sealed class Plugin : IDalamudPlugin
     {
         guard = new Guarded((what, e) => Log.Error(e, $"Hebe: {what}"), () => DateTime.UtcNow);
         string folder = PluginInterface.GetPluginConfigDirectory();
-        var source = new SolonaArtSource(http);
-        var store = new SettingsStore(Path.Combine(folder, "hebe.json"), [source.Id], () => DateTime.UtcNow, m => Log.Warning(m));
+        var store = new SettingsStore(Path.Combine(folder, "hebe.json"), sources.All.Select(s => s.Id), () => DateTime.UtcNow, m => Log.Warning(m));
         penumbra = new PenumbraIpc(PluginInterface, guard, m => Log.Warning(m), f => panels?.DrawMod(f), f => panels?.DrawPicture(f), () => panels?.DrawSettings());
-        var swap = new ModSwap(penumbra, new SwapJournal(Path.Combine(folder, "journal.json")), () => DateTime.UtcNow, m => Log.Information(m));
-        updater = new Updater(penumbra, source, store, swap, new Notices(Notifications, guard, penumbra.OpenMod),
+        var swap = new ModSwap(penumbra, new OtherManagers(sources), new SwapJournal(Path.Combine(folder, "journal.json")), () => DateTime.UtcNow, m => Log.Information(m));
+        updater = new Updater(penumbra, sources, store, swap, new Notices(Notifications, guard, penumbra.OpenMod),
             new UpdaterEnvironment(() => DateTime.UtcNow, work => Task.Run(work), () => ClientState.IsLoggedIn, () => SafeMoment.WhyNot(f => Condition[f], ClientState.IsGPosing),
                                    path => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace, m => Log.Information(m)));
-        pictures = new Pictures(http, Path.Combine(folder, "pictures"), () => DateTime.UtcNow, work => Task.Run(work), m => Log.Information(m));
+        pictures = new Pictures(sources, Path.Combine(folder, "pictures"), () => DateTime.UtcNow, work => Task.Run(work), m => Log.Information(m));
+        pictures.Tidy(Configuration.FirstSource);
         panels = new PenumbraPanels(updater, pictures, Textures, page => Util.OpenLink(page), penumbra.OpenMod);
         penumbra.ModAdded += updater.ModAdded;
         penumbra.ModDeleted += updater.ModDeleted;
@@ -63,6 +63,6 @@ public sealed class Plugin : IDalamudPlugin
         penumbra.Dispose();
         updater.Dispose();
         pictures.Dispose();
-        http.Dispose();
+        sources.Dispose();
     }
 }

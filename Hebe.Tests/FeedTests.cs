@@ -36,7 +36,8 @@ public class FeedTests
         new("Iris - by Solona", name, author, version, website);
 
     private static MatchResult Copy(string name, string author, params JsonObject[] mods) =>
-        Parse(Feed(mods)).Match(Installed("https://heliosphere.app/mod/abcd", "[HS] " + name, author) with { Heliosphere = new("id", name, "1.0.0", "sha") }, "iris");
+        Parse(Feed(mods)).MatchCopy(Installed("https://heliosphere.app/mod/abcd", "[HS] " + name, author) with { Heliosphere = new("solona.art", "id", name, "1.0.0", "sha") }) is { } own
+            ? new MatchResult.Found(own) : new MatchResult.None();
 
     [Fact] // [AC-helio-redirect-1]
     public void Copy_MatchesByName()

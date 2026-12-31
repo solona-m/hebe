@@ -6,19 +6,22 @@ using Hebe.Core;
 namespace Hebe.Sources;
 
 /// <summary>
-/// Reads from https://solona.art and nowhere else: the address and every redirect (at most three) must be there. Bodies
+/// Reads over https from one site's own hosts and nowhere else: also after a redirect, of which it follows three. Bodies
 /// are capped at the announced size and hashed as they arrive, so nothing unchecked is ever left on disk.
 /// </summary>
 public sealed class HttpFetcher : IDisposable
 {
     public const int MaxRedirects = 3;
 
+    private readonly IReadOnlyList<string> hosts;
     private readonly HttpClient http;
     private readonly TimeSpan stall;
     private EntityTagHeaderValue? etag;
 
-    public HttpFetcher(HttpMessageHandler? handler = null, TimeSpan? stallLimit = null)
+    /// <param name="hosts">Fixed in the site's code, never from settings or a list.</param>
+    public HttpFetcher(IReadOnlyList<string> hosts, HttpMessageHandler? handler = null, TimeSpan? stallLimit = null)
     {
+        this.hosts = hosts;
         stall = stallLimit ?? TimeSpan.FromSeconds(30);
         http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(30) })
         {
@@ -27,8 +30,8 @@ public sealed class HttpFetcher : IDisposable
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Hebe", typeof(HttpFetcher).Assembly.GetName().Version?.ToString() ?? "0"));
     }
 
-    public static bool IsSafe(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
-                                          && string.Equals(uri.Host, "solona.art", StringComparison.OrdinalIgnoreCase);
+    public static bool IsSafe(Uri uri, IReadOnlyList<string> hosts) => uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
+                                          && hosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The body, or null when it hasn't changed since the last call that succeeded.</summary>
     public async Task<byte[]?> GetIfChanged(Uri address, int maxBytes, CancellationToken ct)
@@ -84,7 +87,7 @@ public sealed class HttpFetcher : IDisposable
         {
             for (int hop = 0; ; hop++)
             {
-                if (hop > MaxRedirects || !IsSafe(uri)) throw new UpdateException(UpdateProblem.UnsafeAddress);
+                if (hop > MaxRedirects || !IsSafe(uri, hosts)) throw new UpdateException(UpdateProblem.UnsafeAddress);
                 using var req = new HttpRequestMessage(HttpMethod.Get, uri);
                 if (known != null) req.Headers.IfNoneMatch.Add(known);
                 using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);

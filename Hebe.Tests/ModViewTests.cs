@@ -25,7 +25,7 @@ public class ModViewTests
 
     private static readonly DateTime Now = new(2037, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     private static Decision Decide(InstalledMod mod, ModRecord? record, HeliosphereRecord? copy = null) =>
-        UpdateRules.Decide(new RuleInput(mod, Feed.Match(mod, record?.ConfirmedKey), record, copy, new Dictionary<string, UpdateMode> { ["solona.art"] = UpdateMode.Automatic }, false, Now));
+        UpdateRules.Decide(new RuleInput(mod, mod.Heliosphere == null ? Feed.Match(mod, record?.ConfirmedKey) : Feed.MatchCopy(mod) is { } own ? new MatchResult.Found(own) : new MatchResult.None(), record, copy, new Dictionary<string, UpdateMode> { ["solona.art"] = UpdateMode.Automatic }, false, Now));
 
     private static ModView? View(string site = "https://solona.art/mods/iris/", string author = "Solona", string version = "1.0.0", ModRecord? record = null,
                                  bool newer = false, bool tried = false, UpdateProblem? problem = null, JobProgress? job = null)
@@ -102,7 +102,7 @@ public class ModViewTests
     [Fact] // [AC-helio-redirect-5] [AC-helio-redirect-6] [AC-helio-redirect-11] [AC-update-ribbon-3] [EDGE-update-ribbon-8]
     public void Copy_PerState()
     {
-        var mod = new InstalledMod("hs-iris", "[HS] Iris (Default)", "Solona", "1.0.0", "https://heliosphere.app/mod/abcd") { Heliosphere = new("id", "Iris", "1.0.0", "sha") };
+        var mod = new InstalledMod("hs-iris", "[HS] Iris (Default)", "Solona", "1.0.0", "https://heliosphere.app/mod/abcd") { Heliosphere = new("solona.art", "id", "Iris", "1.0.0", "sha") };
         ModView? Of(bool newer = true, UpdateMode mode = UpdateMode.Automatic, HeldMove? held = null, bool moved = false, UpdateProblem? problem = null, bool tried = false, JobProgress? job = null, ModRecord? record = null)
         {
             record ??= new();
