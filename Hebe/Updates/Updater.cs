@@ -110,6 +110,7 @@ public sealed partial class Updater : IDisposable
             return;
         }
         store.Edit(folder).Choice = mode;
+        if (mode == UpdateMode.Never) Drop(folder);
         DropUnasked(j => j.Folder == folder);
         Changed(folder);
     });

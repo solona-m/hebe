@@ -32,7 +32,7 @@ internal static class Same
         Moved = r.Moved, Choice = Today(r.Choice), Held = r.Held.ToDictionary(h => h.Key, h => new HeldMove { Pack = h.Value.Pack, Missing = h.Value.Missing.Select(m => new LostChoice(m.Group, m.Option)).ToList() }),
     };
 
-    /// <summary>Null when the decision has the same effects as the old rule, otherwise what differs.</summary>
+    /// <summary>Null when the decision has the effects it should have next to the old rule, otherwise what differs.</summary>
     /// <param name="queued">Null, or an update that is waiting: asked for by the player, or not.</param>
     public static string? Differs(Decision d, InstalledMod mod, Old.Feed feed, Func<Old.Configuration> config, Old.InstalledMod was, (bool Asked, bool Swapping)? queued, DateTime now)
     {
@@ -54,7 +54,9 @@ internal static class Same
         bool? pressed = null;
         if (!had) { var press = Rule(config()); press.Press(was.Folder); pressed = press.jobs.Count > 0; }
         var r = before.Mods.GetValueOrDefault(was.Folder);
-        string old = Outcome(r?.BaselineSha, r?.BaselineKey, decided.jobs.Count > 0, decided.notices.News.Count > 0, pressed, Show(Old.ModViews.Of(facts, "solona.art")), oldPicture);
+        // the one difference on purpose: 2612.32 still installed a waiting update after the site stopped it
+        bool stopped = d.Verdict == Verdict.CannotUpdate && had && !queued!.Value.Swapping;
+        string old = Outcome(r?.BaselineSha, r?.BaselineKey, decided.jobs.Count > 0 && !stopped, decided.notices.News.Count > 0, pressed, Show(Old.ModViews.Of(facts, "solona.art")), oldPicture);
 
         var record = config().Mods.GetValueOrDefault(was.Folder);
         var (hash, hashOf) = d.Remember ? (d.Offer!.Sha256, d.Offer.Key) : (record?.BaselineSha, record?.BaselineKey);

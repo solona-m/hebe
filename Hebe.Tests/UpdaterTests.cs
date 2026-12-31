@@ -173,6 +173,42 @@ public partial class UpdaterTests
     private static PackBuilder V1(string name = Iris, string site = "https://solona.art/mods/iris/") => new PackBuilder { Name = name, Website = site }.Group("Size", "Single", 0, "Small", "Large").File("a.txt", "1");
     private static PackBuilder V2(string name = Iris, string site = "https://solona.art/mods/iris/") => new PackBuilder { Name = name, Website = site, Version = "2.0.0" }.Group("Size", "Single", 0, "Tiny", "Small", "Large").File("a.txt", "2");
 
+    /// <summary>An update that is ready and waits for the end of a fight.</summary>
+    private static Site Waiting(bool asked)
+    {
+        var s = new Site { NotNow = "you are in combat" }.Publish("iris", V2()).Install(V1());
+        if (asked) s.Config.SourceModes["solona.art"] = UpdateMode.NotifyOnly;
+        s.Begin().Run();
+        if (asked) { s.Updater.Update(Iris); s.Run(); }
+        Assert.Contains("waiting", s.View()!.Text);
+        return s;
+    }
+
+    [Theory] // feed rule 8: auto false is never installed
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SiteStopsAWaitingUpdate(bool asked)
+    {
+        using var s = Waiting(asked);
+        s.Publish("iris", V2(), auto: false).Later(TimeSpan.FromHours(5));
+        s.NotNow = null;
+        s.Run(60);
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Empty(s.Notices.Said.Where(n => n.StartsWith("updated")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NeverStopsAWaitingUpdate(bool asked)
+    {
+        using var s = Waiting(asked);
+        s.Updater.Choose(Iris, UpdateMode.Never);
+        s.NotNow = null;
+        s.Run(60);
+        Assert.Equal("1.0.0", s.VersionOf());
+    }
+
     [Fact] // [EDGE-sources-6]
     public void SwapBegunByAnOlderHebe_IsSolonaArts()
     {

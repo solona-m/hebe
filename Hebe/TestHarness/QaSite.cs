@@ -85,13 +85,19 @@ internal sealed partial class QaSite(string id, Func<string, bool> isQaMod) : IU
     private Offer OfferOf(string slug, Entry entry)
     {
         var (pack, zip, picture, auto) = entry;
-        string sha = Convert.ToHexStringLower(SHA256.HashData(zip));
+        string sha = Sha(zip);
         return new Offer(id, KeyOf(slug), slug, pack.Name, pack.Author, pack.Version, zip.Length, sha, auto, LinkOf(slug))
             { Picture = picture ? Picture.Of(id, slug, sha[..8], $"{Root}img/{slug}.jpg", QaPicture.Width, QaPicture.Height) : null };
     }
 
-    public Task Download(Offer offer, string file, IProgress<double>? progress, CancellationToken ct) =>
-        Down ? throw new UpdateException(UpdateProblem.Network) : File.WriteAllBytesAsync(file, published[offer.DownloadSlug].Zip, ct);
+    public Task Download(Offer offer, string file, IProgress<double>? progress, CancellationToken ct)
+    {
+        if (Down) throw new UpdateException(UpdateProblem.Network);
+        byte[] zip = published[offer.DownloadSlug].Zip;
+        return Sha(zip) == offer.Sha256 ? File.WriteAllBytesAsync(file, zip, ct) : throw new UpdateException(UpdateProblem.Mismatch);
+    }
+
+    private static string Sha(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 
     public Task<byte[]> FetchPicture(Picture picture, CancellationToken ct) => Task.FromResult(QaPicture.Jpeg);
     public void Dispose() { }

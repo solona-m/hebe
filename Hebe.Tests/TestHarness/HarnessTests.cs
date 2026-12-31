@@ -221,6 +221,18 @@ public sealed class HarnessTests : IDisposable
     }
 
     [Fact] // [AC-sources-9]
+    public void PackChangedSinceTheCheck_Refused()
+    {
+        Start().MakeLamp();
+        Post("/qa/publish", new { site = "qa-one", slug = "lamp", name = Lamp, version = "3.0" });
+        Post("/click", new { action = "update", folder = Lamp });
+        Run(20);
+        Assert.Equal("1.0", Mod()["version"]!.GetValue<string>());
+        Assert.Equal("Mismatch", Mod()["problem"]!.GetValue<string>());
+        Assert.Equal("bad-group", Refusal("/qa/publish", new { site = "qa-one", slug = "x", name = Lamp, version = "1", groups = Size("a", null!) }, 400));
+    }
+
+    [Fact] // [AC-sources-9]
     public void SiteDown_SaysSo()
     {
         Start();

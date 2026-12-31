@@ -266,7 +266,7 @@ NotReady is { } why ? throw new Refused(409, why, "a mod is being swapped, or He
     }
 
     private static QaGroup[] Groups(QaGroup[]? groups) =>
-        groups is null ? [] : groups.All(g => g is { Name.Length: > 0, Type: "Single" or "Multi", Options.Length: > 0 }) ? groups : throw new Refused(400, "bad-group", "a group needs a name, a type (Single or Multi) and options");
+        groups is null ? [] : groups.All(g => g is { Name.Length: > 0, Type: "Single" or "Multi", Options.Length: > 0 } && g.Options.All(o => o is { Length: > 0 })) ? groups : throw new Refused(400, "bad-group", "a group needs a name, a type (Single or Multi) and named options");
 
     private object SetSettings(SettingsBody b)
     {
