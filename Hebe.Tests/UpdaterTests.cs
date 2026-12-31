@@ -184,20 +184,38 @@ public partial class UpdaterTests
         return s;
     }
 
-    [Theory] // feed rule 8: auto false is never installed
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SiteStopsAWaitingUpdate(bool asked)
+    [Theory] // [AC-sources-5]: the feed's rules 8, 3 and 1
+    [InlineData("auto false", false)]
+    [InlineData("auto false", true)]
+    [InlineData("removed", false)]
+    [InlineData("removed", true)]
+    [InlineData("newer schema", false)]
+    [InlineData("newer schema", true)]
+    public void SiteStopsAWaitingUpdate(string how, bool asked)
     {
         using var s = Waiting(asked);
-        s.Publish("iris", V2(), auto: false).Later(TimeSpan.FromHours(5));
+        if (how == "auto false") s.Publish("iris", V2(), auto: false);
+        else if (how == "removed") s.Feed["mods"]!.AsArray().Clear();
+        else s.Feed["schema"] = 2;
+        s.Later(TimeSpan.FromHours(5));
         s.NotNow = null;
         s.Run(60);
         Assert.Equal("1.0.0", s.VersionOf());
         Assert.Empty(s.Notices.Said.Where(n => n.StartsWith("updated")));
     }
 
-    [Theory]
+    [Fact] // [AC-sources-5]
+    public void ASiteThatIsDown_StopsNothing()
+    {
+        using var s = Waiting(false);
+        s.FeedDown = true;
+        s.Later(TimeSpan.FromHours(5));
+        s.NotNow = null;
+        s.Run(60);
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Theory] // [AC-sources-5]
     [InlineData(false)]
     [InlineData(true)]
     public void NeverStopsAWaitingUpdate(bool asked)

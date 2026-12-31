@@ -54,7 +54,7 @@ internal static class Same
         bool? pressed = null;
         if (!had) { var press = Rule(config()); press.Press(was.Folder); pressed = press.jobs.Count > 0; }
         var r = before.Mods.GetValueOrDefault(was.Folder);
-        // the one difference on purpose: 2612.32 still installed a waiting update after the site stopped it
+        // different on purpose (ADR 0005): 2612.32 still installed a waiting update after the site stopped it
         bool stopped = d.Verdict == Verdict.CannotUpdate && had && !queued!.Value.Swapping;
         string old = Outcome(r?.BaselineSha, r?.BaselineKey, decided.jobs.Count > 0 && !stopped, decided.notices.News.Count > 0, pressed, Show(Old.ModViews.Of(facts, "solona.art")), oldPicture);
 

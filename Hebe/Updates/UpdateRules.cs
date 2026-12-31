@@ -72,8 +72,8 @@ public static class UpdateRules
             Picture = refused || copy != null ? null : found ? accepted ? offer!.Picture : null
                 // a wrong picture harms nothing, so it doesn't wait for the answer; a named author was already compared
                 : FeedText.Clean(mod.Author).Length > 0 ? offer?.Picture : null,
-            // the site can stop an update that is already waiting
-            Drop = refused ? JobDrop.Nothing : copy == null ? found && !offer!.Auto ? JobDrop.All : JobDrop.Nothing : !usableMove ? JobDrop.All : offer!.AskBeforeMove || mode != UpdateMode.Automatic ? JobDrop.Unasked : JobDrop.Nothing,
+            // an update that is waiting counts only while the site still offers it
+            Drop = refused ? JobDrop.Nothing : copy == null ? found && offer!.Auto ? JobDrop.Nothing : JobDrop.All : !usableMove ? JobDrop.All : offer!.AskBeforeMove || mode != UpdateMode.Automatic ? JobDrop.Unasked : JobDrop.Nothing,
             Remember = copy == null && !refused && offer is { Auto: true } && Baseline(record, offer) == null && (found || record?.Source == null || about != null),
         };
     }

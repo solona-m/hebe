@@ -42,6 +42,8 @@ may start, what is announced, dropped and remembered. The updater acts on it and
 ## Consequences
 
 - A new site must give an exact version, size, SHA-256 and direct download for each mod.
-- `Hebe.Tests/Support/Rules2612_32.cs` is a frozen copy of the rules of version 2612.32. `SameAsBeforeTests` compares today's with it. The
-  one difference on purpose, a waiting update that the site stops, is named in `Support/Before.cs`. Both files go when that list would grow long.
+- `Hebe.Tests/Support/Rules2612_32.cs` is a frozen copy of the rules of version 2612.32. `SameAsBeforeTests` compares today's with it. Both files go
+  when the rule is next changed in more than the two ways it already differs on purpose, which both only stop a waiting update:
+  - The site stops offering it: `auto: false`, the entry removed, or a newer schema. `Support/Before.cs` allows for this.
+  - The player chooses Never after pressing Update. The comparison doesn't press that; `NeverStopsAWaitingUpdate` does.
 - After going back to a version before this one and forward again, two sites' records can't be told apart when neither has a key.

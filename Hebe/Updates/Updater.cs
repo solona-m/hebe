@@ -279,7 +279,8 @@ public sealed partial class Updater : IDisposable
         foreach (var mod in which.ToList())
         {
             var d = Of(mod);
-            if (only != null && (d.Source ?? mod.Heliosphere?.Source) != only) continue;
+            // a mod the site no longer offers has no source, but its waiting update has
+            if (only != null && (d.Source ?? mod.Heliosphere?.Source ?? jobs.Find(j => j.Folder == mod.Folder)?.Offer.Source) != only) continue;
             if (d.Drop == JobDrop.All) Drop(mod.Folder);
             else if (d.Drop == JobDrop.Unasked) DropUnasked(j => j.Folder == mod.Folder);
             if (d.Remember)
