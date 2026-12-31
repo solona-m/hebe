@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Hebe.Core;
 using Hebe.Sources;
 
 namespace Hebe.Updates;

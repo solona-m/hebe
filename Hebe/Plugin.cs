@@ -4,6 +4,7 @@ using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 using Hebe.Gui;
 using Hebe.Penumbra;
+using Hebe.Settings;
 using Hebe.Sources;
 using Hebe.Updates;
 

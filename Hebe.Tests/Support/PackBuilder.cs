@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Hebe.Updates;
 
 namespace Hebe.Tests.Support;
 

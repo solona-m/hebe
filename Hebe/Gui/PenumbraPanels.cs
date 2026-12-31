@@ -2,7 +2,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Services;
-using Hebe.Sources;
+using Hebe.Core;
 using Hebe.Updates;
 
 namespace Hebe.Gui;

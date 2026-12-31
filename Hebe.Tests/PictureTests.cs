@@ -3,10 +3,10 @@ using System.Numerics;
 using System.Buffers.Binary;
 using System.Net;
 using System.Text.Json.Nodes;
+using Hebe.Core;
 using Hebe.Gui;
 using Hebe.Sources;
 using Hebe.Tests.Support;
-using Hebe.Updates;
 using Xunit;
 
 namespace Hebe.Tests;

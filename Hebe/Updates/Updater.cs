@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using Hebe.Gui;
+using Hebe.Core;
 using Hebe.Penumbra;
-using Hebe.Sources;
+using Hebe.Settings;
 
 namespace Hebe.Updates;
 

@@ -1,7 +1,9 @@
+using Hebe.Core;
 using Hebe.Gui;
+using Hebe.Settings;
 using Hebe.Sources;
-using Hebe.Tests.Support;
 using Hebe.Updates;
+using Hebe.Tests.Support;
 using Xunit;
 
 namespace Hebe.Tests;

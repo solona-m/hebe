@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Hebe.Core;
 using Hebe.Sources;
-using Hebe.Updates;
 using Xunit;
 
 namespace Hebe.Tests;

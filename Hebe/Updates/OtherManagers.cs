@@ -1,12 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Hebe.Core;
 using Hebe.Sources;
 
 namespace Hebe.Updates;
-
-/// <summary>One of Solona's own mods as Heliosphere installed it. <see cref="MarkerSha"/> is the hash of its marker file, to notice when Heliosphere changes it.</summary>
-public sealed record HeliosphereCopy(string Id, string Name, string Version, string MarkerSha);
 
 /// <summary>
 /// Mods that Heliosphere keeps are Heliosphere's: Hebe never updates, suggests or draws on them. Its marker file counts

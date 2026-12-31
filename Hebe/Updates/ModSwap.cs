@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Hebe.Core;
 using Hebe.Penumbra;
 
 namespace Hebe.Updates;

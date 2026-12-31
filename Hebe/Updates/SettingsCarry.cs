@@ -1,9 +1,8 @@
+using Hebe.Core;
+
 namespace Hebe.Updates;
 
 public sealed record SettingWrite(string Group, IReadOnlyList<string> Options);
-
-/// <summary>A choice the new version has no place for. A null option: nothing was ticked, and the group now always has one chosen.</summary>
-public sealed record LostChoice(string Group, string? Option);
 
 /// <summary>
 /// Carries one collection's choices to the new version by group and option NAME. Penumbra keeps them by group name but

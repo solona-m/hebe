@@ -1,7 +1,6 @@
-using Hebe.Sources;
-using Hebe.Updates;
+using Hebe.Core;
 
-namespace Hebe.Gui;
+namespace Hebe.Updates;
 
 /// <summary>Everything Hebe draws on one mod's page. Made on the game thread, read by the drawing code, never changed.</summary>
 public sealed record ModView(string Folder, string Name, string Text)

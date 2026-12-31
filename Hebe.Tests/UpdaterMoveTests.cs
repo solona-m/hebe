@@ -1,8 +1,9 @@
 using System.Text.Json.Nodes;
+using Hebe.Core;
 using Hebe.Gui;
-using Hebe.Sources;
-using Hebe.Tests.Support;
+using Hebe.Settings;
 using Hebe.Updates;
+using Hebe.Tests.Support;
 using Xunit;
 
 namespace Hebe.Tests;

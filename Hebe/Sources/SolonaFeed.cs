@@ -2,12 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Hebe.Updates;
+using Hebe.Core;
 
 namespace Hebe.Sources;
-
-/// <summary>The feed is of a later schema: change nothing, and say Hebe needs an update.</summary>
-public sealed class NewerSchemaException : Exception;
 
 /// <summary>
 /// solona.art's updates.json, schema 1. The contract is docs/updates-feed.md in the site's repository. An entry that

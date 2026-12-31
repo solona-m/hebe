@@ -1,4 +1,4 @@
-using Hebe.Updates;
+using Hebe.Core;
 
 namespace Hebe.Sources;
 

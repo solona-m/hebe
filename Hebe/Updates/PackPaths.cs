@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Hebe.Core;
 
 namespace Hebe.Updates;
 

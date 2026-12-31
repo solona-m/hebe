@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Hebe.Sources;
+using Hebe.Core;
 using Hebe.Updates;
 
-namespace Hebe;
+namespace Hebe.Settings;
 
 /// <summary>What Hebe remembers about one mod.</summary>
 public sealed class ModRecord

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
-using Hebe.Updates;
+using Hebe.Core;
 
 namespace Hebe.Sources;
 

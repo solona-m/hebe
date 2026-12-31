@@ -1,7 +1,7 @@
-using Hebe.Sources;
-using Hebe.Updates;
+using Hebe.Core;
+using Hebe.Settings;
 
-namespace Hebe.Gui;
+namespace Hebe.Updates;
 
 /// <param name="HeldUp">It has been held up for a while and the player was told; the text says by what.</param>
 public sealed record JobProgress(string Text, bool CanSkipTheWait, bool HeldUp);

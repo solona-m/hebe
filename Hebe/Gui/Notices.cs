@@ -1,6 +1,7 @@
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Plugin.Services;
 using Hebe.Penumbra;
+using Hebe.Updates;
 
 namespace Hebe.Gui;
 

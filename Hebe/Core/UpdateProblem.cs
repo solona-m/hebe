@@ -1,4 +1,4 @@
-namespace Hebe.Updates;
+namespace Hebe.Core;
 
 /// <summary>Why an update didn't happen. The player sees <see cref="UpdateProblems.Text"/>.</summary>
 public enum UpdateProblem { Network, NotFound, Mismatch, UnsafeAddress, UnsafePack, BadPack, NeedsNewerPenumbra, NoSpace, Disk, FolderInUse, PenumbraRefused, PenumbraSilent }
@@ -8,6 +8,9 @@ public sealed class UpdateException(UpdateProblem problem, string? detail = null
 {
     public UpdateProblem Problem { get; } = problem;
 }
+
+/// <summary>The feed is of a later schema: change nothing, and say Hebe needs an update.</summary>
+public sealed class NewerSchemaException : Exception;
 
 public static class UpdateProblems
 {

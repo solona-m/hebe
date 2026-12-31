@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Hebe.Sources;
+namespace Hebe.Core;
 
 /// <summary>
 /// Cleans a name the way the feed's were: control, format and line-separator characters and lone surrogates out, then

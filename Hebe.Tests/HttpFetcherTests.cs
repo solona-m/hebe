@@ -1,7 +1,7 @@
 using System.Net;
+using Hebe.Core;
 using Hebe.Sources;
 using Hebe.Tests.Support;
-using Hebe.Updates;
 using Xunit;
 
 namespace Hebe.Tests;

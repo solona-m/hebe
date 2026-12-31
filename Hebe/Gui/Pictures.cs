@@ -1,3 +1,4 @@
+using Hebe.Core;
 using Hebe.Sources;
 using Hebe.Updates;
 

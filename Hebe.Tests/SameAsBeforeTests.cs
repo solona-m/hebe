@@ -1,6 +1,10 @@
 using System.Text;
-using Hebe.Tests.Support;
+using Hebe.Core;
+using Hebe.Gui;
+using Hebe.Settings;
+using Hebe.Sources;
 using Hebe.Updates;
+using Hebe.Tests.Support;
 using Xunit;
 using Old = Hebe.Tests.Before;
 
@@ -81,7 +85,7 @@ public partial class UpdaterTests
     private static string Show(Old.ModView? v) => v == null ? "nothing" : Show(v.CanUpdate, v.CanReinstall, v.CanMove, v.AsksAuthor, v.CanAskAgain, v.HasChoice, v.UpdateWaiting, v.Text,
         string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => o.Key + " " + o.Version)), v.Page, v.Choice?.ToString());
 
-    private static string Show(Gui.ModView? v) => v == null ? "nothing" : Show(v.CanUpdate, v.CanReinstall, v.CanMove, v.AsksAuthor, v.CanAskAgain, v.HasChoice, v.UpdateWaiting, v.Text,
+    private static string Show(ModView? v) => v == null ? "nothing" : Show(v.CanUpdate, v.CanReinstall, v.CanMove, v.AsksAuthor, v.CanAskAgain, v.HasChoice, v.UpdateWaiting, v.Text,
         string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => o.Key + " " + o.Version)), v.Page, v.Choice?.ToString());
 
     [Trait("Speed", "Slow")]

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Hebe.Sources;
+namespace Hebe.Core;
 
 /// <summary>A mod's picture on solona.art. A changed picture has a new address. The feed also says whether it is NSFW; Hebe shows it either way, because the player has the mod.</summary>
 public sealed partial record Picture

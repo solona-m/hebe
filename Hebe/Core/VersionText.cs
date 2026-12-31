@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace Hebe.Updates;
+namespace Hebe.Core;
 
 /// <summary>Versions as the feed's rule 6 wants them: dotted whole numbers, a missing part is 0, so 1.1 equals 1.1.0 (System.Version disagrees).</summary>
 public static class VersionText
