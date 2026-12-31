@@ -28,8 +28,8 @@ These can't be tested outside the game. 1 to 4 and 9 must pass before Hebe is li
 7. Penumbra is turned off and on; the section is there once.
 8. The installer's Settings button opens Penumbra's settings.
 9. With Heliosphere installed, its mods show no Hebe line and still update through Heliosphere, and both plugins show in Penumbra's settings.
-10. A mod's picture sits centred above the tabs, on every tab. Wide and tall ones look right, nothing jumps, and a short or narrow
-    Penumbra window doesn't flicker.
+10. A mod's picture sits centred above the tabs, on every tab. Wide and tall ones look right, nothing jumps, and a narrow
+    window doesn't flicker. Drag the window's height slowly past the point where the header starts to scroll: the tabs don't jump.
 11. An NSFW mod shows only the button until it is clicked. Turning pictures off in the settings removes them at once.
 12. With Heliosphere installed, its mods show its own picture and none from Hebe.
 13. Cut a saved picture in Hebe's `pictures` folder to its first 200 bytes and open that mod: nothing shows, the file goes, and the log

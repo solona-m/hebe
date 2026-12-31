@@ -55,24 +55,23 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
         // the flag can change while the picture shows, so it comes before anything already loaded
         if (p.Nsfw && !revealed.Contains(p.Src)) { Drop(); return new PictureLook(PictureKind.Ask); }
         var t = now();
+        if (current?.Picture.Src != p.Src || t - lastLook > Closed) Drop();   // just opened
+        lastLook = t;
         if (failed.TryGetValue(p.Src, out var next))
         {
-            if (t < next && next - t <= TryAgain) { Drop(); return default; }
+            if (t < next && next - t <= TryAgain) return default;
             failed.Remove(p.Src);
         }
-        if (current?.Picture.Src != p.Src || t - lastLook > Closed)
+        if (current == null)
         {
-            Drop();
             current = new Load(p, t);
             Start(current, Saved);
         }
-        lastLook = t;
-        var load = current!;
+        var load = current;
         switch (load.Result)
         {
             case Result.Ready r: return new PictureLook(PictureKind.Ready, r.Width, r.Height, r.Path);
             case Result.Failed:
-                failed[p.Src] = t + TryAgain;
                 Drop();
                 return default;
             case Result.NotSaved when !load.Fetching && t - load.Opened >= OpenFor:
@@ -91,8 +90,8 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
     {
         if (disposed) return;
         log($"{p.Slug}: its picture can't be shown");
-        failed[p.Src] = now() + TryAgain;
         Drop();
+        failed[p.Src] = now() + TryAgain;
         string file = PathOf(p);
         _ = background(() => { Delete(file); return Task.CompletedTask; });
     }
@@ -103,8 +102,10 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
         Drop();
     }
 
+    /// <summary>A failure counts even if it came while the page was closed and nobody looked.</summary>
     private void Drop()
     {
+        if (current is { Result: Result.Failed }) failed[current.Picture.Src] = now() + TryAgain;
         current?.Stop.Cancel();
         current = null;
     }
@@ -139,6 +140,7 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
         {
             Directory.CreateDirectory(folder);
             await File.WriteAllBytesAsync(fresh, data, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();   // an overtaken load must not remove a newer picture
             File.Move(fresh, file, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

@@ -42,8 +42,19 @@ public class PictureTests
         public string[] Files => Directory.Exists(Folder) ? Directory.EnumerateFiles(Folder).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal).ToArray() : [];
         public int Asked => Http.Requests.Count;
 
+        /// <summary>When set, background work waits here until the test runs it.</summary>
+        public List<Func<Task>>? Queue;
+
         public World() { Http = new FakeHttp(r => Answer(r)); Pictures = Make(); }
-        private Pictures Make() => new(new HttpFetcher(Http), Folder, () => Now, w => { var t = w(); lock (Work) Work.Add(t); return t; }, Log.Add);
+        private Pictures Make() => new(new HttpFetcher(Http), Folder, () => Now, Background, Log.Add);
+        private Task Background(Func<Task> work)
+        {
+            if (Queue != null) { Queue.Add(work); return Task.CompletedTask; }
+            var t = work();
+            Work.Add(t);
+            return t;
+        }
+
         public void Restart() { Pictures.Dispose(); Pictures = Make(); }
 
         /// <summary>Its page stays open this long, at 60 frames a second.</summary>
@@ -163,7 +174,7 @@ public class PictureTests
     public void PagingThrough_FetchesNothing_ReopeningUsesTheFile()
     {
         using var w = new World();
-        for (int i = 0; i < 50; i++) { w.Pictures.Look(P("mod-" + i)); w.Now = w.Now.AddMilliseconds(100); }
+        for (int i = 0; i < 50; i++) w.Open(P("mod-" + i), 0.35);
         Assert.Equal(0, w.Asked);
         Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
         Assert.Equal(1, w.Asked);
@@ -237,6 +248,42 @@ public class PictureTests
         Assert.Equal((PictureKind.Ready, 200), (look.Kind, look.Width));
         Assert.DoesNotContain(w.Files, f => f.EndsWith(".new"));
         Assert.Empty(w.Log);
+    }
+
+    [Fact] // [EDGE-hebe-previews-10]
+    public void LateResult_IsIgnored_AndLookNeverDoesTheWork()
+    {
+        using var w = new World();
+        w.Open(P());
+        w.Close();
+        w.Queue = [];
+        Assert.Equal(PictureKind.Space, w.Pictures.Look(P()).Kind);   // its file is there, but only the background may read it
+        var sawyer = w.Pictures.Look(P("sawyer"));
+        Assert.Equal(PictureKind.Space, sawyer.Kind);
+        Assert.Equal(2, w.Queue.Count);
+        w.Queue[0]().Wait();   // finds the first one's file, too late
+        Assert.Equal(sawyer, w.Pictures.Look(P("sawyer")));
+    }
+
+    [Theory] // [EDGE-hebe-previews-9]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailureWhileThePageIsClosed_StillWaits(bool anotherOpenedMeanwhile)
+    {
+        using var w = new World { Answer = _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) };
+        var hold = new TaskCompletionSource();
+        w.Http.Before = (_, _) => hold.Task;
+        w.Open(P(), 0.5);
+        hold.SetResult();
+        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        w.Close();
+        if (anotherOpenedMeanwhile) w.Pictures.Look(P("sawyer"));
+        w.Close();
+        Assert.Equal(PictureKind.None, w.Open(P(), 5).Kind);
+        Assert.Equal(1, w.Asked);
+        w.Now = w.Now.AddMinutes(10);
+        w.Open(P());
+        Assert.Equal(2, w.Asked);
     }
 
     [Theory] // [EDGE-hebe-previews-11]
@@ -355,6 +402,10 @@ public class PictureTests
         Assert.Equal(new PictureLook(PictureKind.Ask), w.Pictures.Look(P(nsfw: true)));
         Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);   // and back
     }
+
+    [Fact] // [AC-hebe-previews-3] a click held while the selection changes belongs to neither mod
+    public void Nsfw_EachPictureHasItsOwnButton() =>
+        Assert.Matches(@"PushId\(p\.Src\);\s+if \(ImGui\.Button\(""Show preview \(NSFW\)""\)\) pictures\.Reveal\(p\);", Repo.Read("Hebe/Gui/PenumbraPanels.cs"));
 
     // ---- the drawn size
 

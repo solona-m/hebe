@@ -155,7 +155,12 @@ public class FeedTests
         SolonaFeed Of(int count)
         {
             var mods = new JsonArray();
-            for (int i = 0; i < count; i++) mods.Add(Mod($"m-{i}", $"M {i}", $"M {i} - by Solona"));
+            for (int i = 0; i < count; i++)
+            {
+                var mod = Mod($"m-{i}", $"M {i}", $"M {i} - by Solona");
+                mod["picture"] = PictureTests.Json($"img/m-{i}/0-480.jpg?v=0123abcd");
+                mods.Add(mod);
+            }
             var root = new JsonObject { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = mods, ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
             return SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
         }
