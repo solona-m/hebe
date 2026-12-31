@@ -15,6 +15,7 @@ public sealed class UpdateSources : IDisposable
     public IReadOnlyList<IUpdateSource> All { get; }
 
     public IUpdateSource? Of(string? id) => All.FirstOrDefault(s => s.Id == id);
+    public string NameOf(string id) => Of(id)?.DisplayName ?? id;
     public IUpdateSource? ByWebsite(string? website) => All.FirstOrDefault(s => s.Recognises(website));
     public IUpdateSource? ByHeliosphereAuthor(string authorId) =>
         All.FirstOrDefault(s => s is IHeliosphereMoves m && string.Equals(m.HeliosphereAuthorId, authorId, StringComparison.OrdinalIgnoreCase));

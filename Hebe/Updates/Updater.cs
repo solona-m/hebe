@@ -10,8 +10,8 @@ public sealed record UpdaterEnvironment(Func<DateTime> Now, Func<Func<Task>, Tas
                                         Func<string, long> FreeSpace, Action<string> Log);
 
 /// <summary>
-/// Runs the steps in order: read the mods, read the sites' lists, decide, download one at a time, and hand each finished pack to
-/// <see cref="ModSwap"/> at a safe moment. <see cref="Tick"/> runs on the game thread every frame; background work and
+/// Runs the steps in order: read the mods, read the sites' lists, decide, download one at a time (<see cref="PackPreparer"/>),
+/// and hand each finished pack to <see cref="ModSwap"/> at a safe moment. <see cref="Tick"/> runs on the game thread every frame; background work and
 /// clicks come back through a queue, so nothing here needs a lock.
 /// </summary>
 public sealed class Updater : IDisposable
@@ -21,31 +21,6 @@ public sealed class Updater : IDisposable
     private const string CantRead = "Hebe can't read its own settings, so updates wait. Close any program that has them open. Hebe keeps trying.";
     private const string CantWrite = "Hebe can't write to its own settings folder, so updates wait. Close any program that has it open. Hebe keeps trying.";
 
-    private enum Stage { Queued, Downloading, Ready, Swapping }
-
-    private sealed class Job(InstalledMod mod, Offer offer, bool asked)
-    {
-        public InstalledMod Mod = mod;
-        public Offer Offer = offer;
-        /// <summary>The player pressed the button: it doesn't wait for other plugins' temporary settings.</summary>
-        public bool Asked = asked;
-        /// <summary>For a copy from Heliosphere: the losses the player saw before pressing the button, and the new pack's groups.</summary>
-        public IReadOnlyList<LostChoice> Agreed = [];
-        public List<ModGroup> Groups = [];
-        public Stage Stage;
-        public double Progress;
-        public PackMeta? Pack;
-        public string? Waiting;
-        public bool Blocked;
-        /// <summary>The button may end this wait.</summary>
-        public bool Skippable;
-        /// <summary>What the player was told holds it up.</summary>
-        public string? HeldUp;
-        public int Refusals;
-        public DateTime NextTry;
-        public readonly CancellationTokenSource Stop = new();
-    }
-
     private readonly IPenumbra penumbra;
     private readonly UpdateSources sources;
     private readonly SettingsStore store;
@@ -54,9 +29,12 @@ public sealed class Updater : IDisposable
     private readonly UpdaterEnvironment env;
     private readonly InstalledMods reader;
     private readonly SourceChecks checks;
+    private readonly PackPreparer preparer;
+    private readonly ViewBuilder builder;
+    private readonly OneAtATime scan = new(), clean = new(), trash = new();
     private readonly CancellationTokenSource closing = new();
     private readonly ConcurrentQueue<Action> inbox = new();
-    private readonly List<Job> jobs = [];
+    private readonly List<UpdateJob> jobs = [];
     private readonly Dictionary<string, UpdateProblem> problems = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> notBefore = new(StringComparer.Ordinal);
     private readonly HashSet<(string, string, string)> announced = [];
@@ -67,21 +45,21 @@ public sealed class Updater : IDisposable
 
     private Workspace? space;
     private Dictionary<string, InstalledMod> mods = new(StringComparer.Ordinal);
-    private bool recovered, scanWanted, scanning, cleaning, cleanWanted, trashWanted, emptying, viewsWanted = true, saidNoPenumbra, saidCantRead;
+    private bool recovered, viewsWanted = true, saidNoPenumbra, saidCantRead;
     private DateTime nextViews, nextRecover;
-    private volatile IReadOnlyDictionary<string, ModView> views = new Dictionary<string, ModView>();
-    private volatile IReadOnlyDictionary<string, Picture> pictures = new Dictionary<string, Picture>();
-    private volatile SettingsView settings = SettingsView.Empty;
+    private volatile Shown shown = Shown.Nothing;
 
     public Updater(IPenumbra penumbra, UpdateSources sources, SettingsStore store, ModSwap swap, INotices notices, UpdaterEnvironment env)
     {
         (this.penumbra, this.sources, this.store, this.swap, this.notices, this.env) = (penumbra, sources, store, swap, notices, env);
         reader = new InstalledMods(sources);
         checks = new SourceChecks(sources, env.Now);
+        preparer = new PackPreparer(sources, penumbra, env.FreeSpace, env.Log);
+        builder = new ViewBuilder(sources, checks);
         started = env.Now();
         swap.Installed += OnInstalled;
         swap.Undone += OnUndone;
-        swap.Discarded += () => trashWanted = true;
+        swap.Discarded += trash.Ask;
         swap.Stuck += (f, why) => notices.Problem(why == UpdateProblem.FolderInUse
             ? $"{ModViews.NameOf(mods, f)}: its folder is in use, so the update can't finish yet. Close any window or program that has it open. Hebe keeps trying."
             : CantWrite, f.Length > 0 ? f : null);
@@ -89,17 +67,17 @@ public sealed class Updater : IDisposable
         {
             // Heliosphere put its copy back, during the move or after it: doing it again would only go round in circles
             if (r.HeliosphereId is { } id) store.EditCopy(id).Moved = true;
-            if (jobs.Find(j => j.Mod.Folder == r.Folder) is { } job) Remove(job);
-            scanWanted = true;
+            if (jobs.Find(j => j.Folder == r.Folder) is { } job) Remove(job);
+            scan.Ask();
         };
     }
 
     // ---- read by the drawing code, any time
 
-    public ModView? ViewOf(string folder) => views.TryGetValue(folder, out var v) ? v : null;
+    public ModView? ViewOf(string folder) => shown.Mods.TryGetValue(folder, out var v) ? v : null;
     /// <summary>Null while pictures are turned off, too.</summary>
-    public Picture? PictureOf(string folder) => pictures.TryGetValue(folder, out var p) ? p : null;
-    public SettingsView Settings => settings;
+    public Picture? PictureOf(string folder) => shown.Pictures.TryGetValue(folder, out var p) ? p : null;
+    public SettingsView Settings => shown.Settings;
 
     // ---- clicks and Penumbra's events: only queued here
 
@@ -127,13 +105,13 @@ public sealed class Updater : IDisposable
             {
                 if (config.Mods.TryGetValue(m.Folder, out var older)) older.Choice = null;
                 if (mode == UpdateMode.Never) Drop(m.Folder);
-                DropUnasked(j => j.Mod.Folder == m.Folder);
+                DropUnasked(j => j.Folder == m.Folder);
             }
             Decide(same);
             return;
         }
         store.Edit(folder).Choice = mode;
-        DropUnasked(j => j.Mod.Folder == folder);
+        DropUnasked(j => j.Folder == folder);
         Changed(folder);
     });
     public void ChooseForSource(string site, UpdateMode mode) => Post(() =>
@@ -161,20 +139,20 @@ public sealed class Updater : IDisposable
             }
             problems.Remove(folder);
             notBefore.Remove(folder);
-            scanWanted = true;
+            scan.Ask();
         });
     }
 
     public void ModAdded(string folder)
     {
-        if (swap.Touching != folder) Post(() => scanWanted = true);
+        if (swap.Touching != folder) Post(scan.Ask);
     }
 
     public void ModMoved(string from, string to) => Post(() =>
     {
         Drop(from);
         if (config.Mods.Remove(from, out var r)) { config.Mods[to] = r; store.Changed(); }
-        scanWanted = true;
+        scan.Ask();
     });
 
     // ---- every frame
@@ -190,7 +168,7 @@ public sealed class Updater : IDisposable
         }
         bool busy = swap.Busy;
         swap.Tick();
-        if (busy && !swap.Busy) cleanWanted = true;
+        if (busy && !swap.Busy) clean.Ask();
         if (penumbra.Usable && recovered) Work();
         else if (!penumbra.Usable && !saidNoPenumbra && env.Now() - started > Minute)
         {
@@ -199,7 +177,7 @@ public sealed class Updater : IDisposable
         }
         Announce();
         store.Tick();
-        if (viewsWanted || ((jobs.Count > 0 || !settings.CanCheck) && env.Now() >= nextViews)) MakeViews();
+        if (viewsWanted || ((jobs.Count > 0 || !shown.Settings.CanCheck) && env.Now() >= nextViews)) MakeViews();
     }
 
     /// <summary>Until the settings are loaded nothing happens; clicks stay queued and count afterwards.</summary>
@@ -207,7 +185,7 @@ public sealed class Updater : IDisposable
     {
         store.Tick();
         if (store.Loaded) return true;
-        if (settings.Status.Length == 0) settings = SettingsView.Empty with { Status = "Hebe can't read its settings right now. It keeps trying." };
+        if (shown == Shown.Nothing) shown = Shown.Nothing with { Settings = SettingsView.Empty with { Status = "Hebe can't read its settings right now. It keeps trying." } };
         if (!saidCantRead && env.Now() - started > Minute)
         {
             saidCantRead = true;
@@ -227,11 +205,12 @@ public sealed class Updater : IDisposable
             foreach (var j in jobs.ToList()) Remove(j);
             space = new Workspace(root);
             mods = new(StringComparer.Ordinal);
-            scanWanted = cleanWanted = true;
+            scan.Ask();
+            clean.Ask();
         }
-        if (scanWanted && !scanning) Scan(space);
-        if (trashWanted && !emptying && !cleaning) EmptyTrash(space);
-        if (cleanWanted && !cleaning && !emptying && !swap.Busy && jobs.All(j => j.Stage == Stage.Queued)) Clean(space);
+        Scan(space);
+        if (!clean.Running && trash.TryStart()) Clean(space, trash, false);
+        if (!trash.Running && !swap.Busy && jobs.All(j => j.Stage == JobStage.Queued) && clean.TryStart()) Clean(space, clean, true);
         if (env.LoggedIn()) foreach (var site in checks.Due) Check(site);
         StartDownload(space);
         StartSwap(space);
@@ -239,25 +218,26 @@ public sealed class Updater : IDisposable
 
     private void Scan(Workspace ws)
     {
+        if (!scan.Wanted || scan.Running) return;
         List<string> folders;
         try { folders = penumbra.Mods().Keys.ToList(); }
         catch (Exception e) when (e is not OutOfMemoryException) { env.Log($"Penumbra: {e.Message}"); return; }
-        (scanWanted, scanning) = (false, true);
+        scan.TryStart();
         Run(() =>
         {
             var found = reader.Read(ws.ModRoot, folders);
             Post(() =>
             {
-                scanning = false;
+                scan.Ended();
                 if (space != ws) return;
                 // a mod that is no longer what it was gets another try now
                 foreach (var f in notBefore.Keys.Where(f => mods.TryGetValue(f, out var was) && (!found.TryGetValue(f, out var now) || now != was)).ToList()) notBefore.Remove(f);
                 mods = found;
-                foreach (var j in jobs.Where(j => j.Stage != Stage.Swapping && (!mods.TryGetValue(j.Mod.Folder, out var now) || now.Heliosphere != j.Mod.Heliosphere)).ToList()) Remove(j);
+                foreach (var j in jobs.Where(j => j.Stage != JobStage.Swapping && (!mods.TryGetValue(j.Mod.Folder, out var now) || now.Heliosphere != j.Mod.Heliosphere)).ToList()) Remove(j);
                 Decide(mods.Values);
             });
             return Task.CompletedTask;
-        }, () => scanning = false);
+        }, scan.Ended);
     }
 
     private void Check(IUpdateSource site)
@@ -285,7 +265,7 @@ public sealed class Updater : IDisposable
     // ---- deciding
 
     private Decision Of(InstalledMod mod) => UpdateRules.Decide(new RuleInput(
-        mod, sources.Match(mod, store.Mod(mod.Folder)), store.Mod(mod.Folder), CopyRecord(mod), Modes, jobs.Exists(j => j.Mod.Folder == mod.Folder), env.Now()));
+        mod, sources.Match(mod, store.Mod(mod.Folder)), store.Mod(mod.Folder), CopyRecord(mod), Modes, jobs.Exists(j => j.Folder == mod.Folder), env.Now()));
 
     private HeliosphereRecord? CopyRecord(InstalledMod mod) => mod.Heliosphere is { } copy ? config.Heliosphere.GetValueOrDefault(copy.Id) : null;
 
@@ -301,7 +281,7 @@ public sealed class Updater : IDisposable
             var d = Of(mod);
             if (only != null && (d.Source ?? mod.Heliosphere?.Source) != only) continue;
             if (d.Drop == JobDrop.All) Drop(mod.Folder);
-            else if (d.Drop == JobDrop.Unasked) DropUnasked(j => j.Mod.Folder == mod.Folder);
+            else if (d.Drop == JobDrop.Unasked) DropUnasked(j => j.Folder == mod.Folder);
             if (d.Remember)
             {
                 var r = store.Edit(mod.Folder, d.Offer!.Source);
@@ -314,7 +294,7 @@ public sealed class Updater : IDisposable
         viewsWanted = true;
     }
 
-    private void Hold(Job job, IReadOnlyList<LostChoice> missing)
+    private void Hold(UpdateJob job, IReadOnlyList<LostChoice> missing)
     {
         var copy = job.Mod.Heliosphere!;
         var held = store.EditCopy(copy.Id).Held;
@@ -326,7 +306,7 @@ public sealed class Updater : IDisposable
 
     private void Ask(string folder, IReadOnlyList<LostChoice>? agreed = null)
     {
-        if (jobs.Find(j => j.Mod.Folder == folder) is { } job)
+        if (jobs.Find(j => j.Folder == folder) is { } job)
         {
             job.Asked = true;
             job.Agreed = agreed ?? job.Agreed;
@@ -339,15 +319,15 @@ public sealed class Updater : IDisposable
     private void Enqueue(InstalledMod mod, Offer offer, bool asked, IReadOnlyList<LostChoice>? agreed = null)
     {
         if (!asked && notBefore.TryGetValue(mod.Folder, out var t) && env.Now() < t) return;
-        if (jobs.Find(j => j.Mod.Folder == mod.Folder) is { } job)
+        if (jobs.Find(j => j.Folder == mod.Folder) is { } job)
         {
-            if ((job.Offer.Sha256 == offer.Sha256 && job.Offer.Source == offer.Source) || job.Stage == Stage.Swapping) return;
+            if ((job.Offer.Sha256 == offer.Sha256 && job.Offer.Source == offer.Source) || job.Stage == JobStage.Swapping) return;
             asked |= job.Asked;
             agreed ??= job.Agreed;
             Remove(job);   // a newer pack came out meanwhile
         }
         problems.Remove(mod.Folder);
-        jobs.Add(new Job(mod, offer, asked) { Agreed = agreed ?? [] });
+        jobs.Add(new UpdateJob(mod, offer, asked) { Agreed = agreed ?? [] });
         viewsWanted = true;
     }
 
@@ -356,48 +336,19 @@ public sealed class Updater : IDisposable
     /// <summary>One at a time, and none while a finished pack waits its turn, unless that one is held up by something else.</summary>
     private void StartDownload(Workspace ws)
     {
-        if (cleaning || jobs.Any(j => j.Stage is Stage.Downloading or Stage.Swapping || (j.Stage == Stage.Ready && !j.Blocked))) return;
-        if (jobs.Find(j => j.Stage == Stage.Queued) is not { } job) return;
-        job.Stage = Stage.Downloading;
+        if (clean.Running || jobs.Any(j => j.Stage is JobStage.Downloading or JobStage.Swapping || (j.Stage == JobStage.Ready && !j.Blocked))) return;
+        if (jobs.Find(j => j.Stage == JobStage.Queued) is not { } job) return;
+        job.Stage = JobStage.Downloading;
         viewsWanted = true;
-        var unpacker = new PackUnpacker(_ => env.FreeSpace(ws.ModRoot), penumbra.Supports);
-        var stop = job.Stop.Token;
         Run(async () =>
         {
-            string folder = job.Mod.Folder, file = ws.Tmp(folder) + ".pmp";
-            PackMeta? pack = null;
-            List<ModGroup> groups = [];
-            UpdateProblem? problem = null;
-            try
-            {
-                ws.Create();
-                if (!ws.ToTrash(ws.Tmp(folder)) || !ws.ToTrash(ws.New(folder))) throw new UpdateException(UpdateProblem.Disk, "leftovers are in use");
-                if (env.FreeSpace(ws.ModRoot) < job.Offer.Size) throw new UpdateException(UpdateProblem.NoSpace);
-                await sources.Of(job.Offer.Source)!.Download(job.Offer, file, new Reporter(p => job.Progress = p), stop).ConfigureAwait(false);
-                pack = unpacker.Unpack(file, ws.Tmp(folder), stop);
-                File.Delete(file);
-                if (job.Mod.Heliosphere != null)
-                {
-                    // matched by name alone, so the pack itself must lead back to the same mod; and the player must be told of every loss
-                    if (sources.Match(new InstalledMod(folder, pack.Name, pack.Author, pack.Version, pack.Website), null) is not MatchResult.Found same || same.Offer.Key != job.Offer.Key || same.Offer.Source != job.Offer.Source)
-                        throw new UpdateException(UpdateProblem.BadPack, "it leads to another mod");
-                    groups = ModGroups.OfPack(ws.Tmp(folder)) ?? throw new UpdateException(UpdateProblem.BadPack, "its options can't be read");
-                }
-                // proves nothing (a virus scanner, say) holds the new files, while the installed mod is still untouched
-                if (!Workspace.Move(ws.Tmp(folder), ws.New(folder))) throw new UpdateException(UpdateProblem.Disk, "the unpacked files are in use");
-            }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-            catch (Exception e) when (e is UpdateException or IOException or UnauthorizedAccessException)
-            {
-                problem = (e as UpdateException)?.Problem ?? UpdateProblem.Disk;
-                env.Log($"{folder}: {e.Message}");
-            }
+            var (pack, problem) = await preparer.Prepare(ws, job.Mod, job.Offer, new Reporter(p => job.Progress = p), job.Stop.Token).ConfigureAwait(false);
             Post(() =>
             {
-                if (!jobs.Contains(job)) { cleanWanted = true; return; }
+                if (!jobs.Contains(job)) { clean.Ask(); return; }
                 if (problem is { } p) Fail(job, p);
                 else if (pack == null) Remove(job);
-                else (job.Pack, job.Groups, job.Stage) = (pack, groups, Stage.Ready);
+                else (job.Pack, job.Stage) = (pack, JobStage.Ready);
                 viewsWanted = true;
             });
         }, () => Remove(job));
@@ -405,7 +356,7 @@ public sealed class Updater : IDisposable
 
     private sealed class Reporter(Action<double> report) : IProgress<double> { public void Report(double value) => report(value); }
 
-    private void Fail(Job job, UpdateProblem problem)
+    private void Fail(UpdateJob job, UpdateProblem problem)
     {
         string folder = job.Mod.Folder;
         if (job.Mod.Heliosphere != null && problem is UpdateProblem.BadPack or UpdateProblem.UnsafePack or UpdateProblem.PenumbraRefused) { Hold(job, []); return; }
@@ -425,23 +376,23 @@ public sealed class Updater : IDisposable
     {
         if (swap.Busy) return;
         var why = env.WhyNotNow();
-        foreach (var job in jobs.Where(j => j.Stage == Stage.Ready).ToList())
+        foreach (var job in jobs.Where(j => j.Stage == JobStage.Ready).ToList())
         {
             if (why != null) { (job.Waiting, job.Skippable) = (why, false); continue; }
             if (env.Now() < job.NextTry) continue;
             string folder = job.Mod.Folder;
             if (!job.Asked && WaitsForOthers(folder)) { (job.Waiting, job.Blocked, job.Skippable) = ("another plugin is using temporary settings", true, true); job.NextTry = env.Now() + TimeSpan.FromSeconds(10); continue; }
             (job.Waiting, job.Skippable) = (null, false);
-            job.Stage = Stage.Swapping;
-            switch (swap.Start(ws, folder, job.Pack!, job.Offer, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Groups, job.Agreed) : null))
+            job.Stage = JobStage.Swapping;
+            switch (swap.Start(ws, folder, job.Pack!.Meta, job.Offer, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Pack.Groups, job.Agreed) : null))
             {
                 case SwapStart.Started: viewsWanted = true; return;
-                case SwapStart.NotOurs: Remove(job); (scanWanted, notBefore[folder]) = (true, checks.NextOf(job.Offer.Source)); break;   // the scan may see nothing new
+                case SwapStart.NotOurs: Remove(job); scan.Ask(); notBefore[folder] = checks.NextOf(job.Offer.Source); break;   // the scan may see nothing new
                 case SwapStart.LosesChoice: Hold(job, swap.Missing); break;
-                case SwapStart.NotQuiet: (job.Stage, job.Blocked, job.Waiting, job.NextTry) = (Stage.Ready, true, "the mod's folder was just changed", swap.QuietAt); break;
-                case SwapStart.Wait: (job.Stage, job.NextTry) = (Stage.Ready, env.Now() + TimeSpan.FromSeconds(5)); break;
+                case SwapStart.NotQuiet: (job.Stage, job.Blocked, job.Waiting, job.NextTry) = (JobStage.Ready, true, "the mod's folder was just changed", swap.QuietAt); break;
+                case SwapStart.Wait: (job.Stage, job.NextTry) = (JobStage.Ready, env.Now() + TimeSpan.FromSeconds(5)); break;
                 case var held:
-                    (job.Stage, job.Blocked, job.NextTry) = (Stage.Ready, true, env.Now() + Minute);
+                    (job.Stage, job.Blocked, job.NextTry) = (JobStage.Ready, true, env.Now() + Minute);
                     if (++job.Refusals >= 5 && job.HeldUp == null)
                     {
                         job.HeldUp = held == SwapStart.NoJournal ? CantWrite : "Hebe can't replace this mod's folder. Close any window or program that has it open.";
@@ -472,7 +423,7 @@ public sealed class Updater : IDisposable
     private void OnInstalled(SwapRecord done)
     {
         var (folder, sha) = (done.Folder, done.FeedSha);
-        var job = jobs.Find(j => j.Mod.Folder == folder);
+        var job = jobs.Find(j => j.Folder == folder);
         string site = done.Source ?? Configuration.FirstSource;
         bool other = store.Mod(folder)?.IsAbout(site) == false;
         var r = store.Edit(folder, site);
@@ -494,13 +445,15 @@ public sealed class Updater : IDisposable
             : ModViews.Short(PackMeta.OfFolder(new Workspace(done.ModRoot).Mod(folder))?.Name ?? done.OldName);
         if (done.HeliosphereId == null) updated.Add((folder, name)); else moved.Add((site, folder, name));
         if (job != null) Remove(job);
-        scanWanted = viewsWanted = true;
+        viewsWanted = true;
+        scan.Ask();
     }
 
     private void OnUndone(string folder, UpdateProblem why)
     {
-        scanWanted = viewsWanted = true;   // the folder may have been away at the last scan
-        if (jobs.Find(j => j.Mod.Folder == folder && j.Stage == Stage.Swapping) is { } job) Fail(job, why);
+        viewsWanted = true;
+        scan.Ask();   // the folder may have been away at the last scan
+        if (jobs.Find(j => j.Folder == folder && j.Stage == JobStage.Swapping) is { } job) Fail(job, why);
     }
 
     /// <summary>One notification of each kind for a whole batch, when nothing more is coming.</summary>
@@ -508,14 +461,12 @@ public sealed class Updater : IDisposable
     {
         if (updated.Count + moved.Count == 0 || jobs.Any(j => !j.Blocked)) return;
         if (updated.Count > 0) notices.Updated(updated.ToList());
-        foreach (var from in moved.GroupBy(m => m.Site)) notices.Moved(NameOf(from.Key), from.Select(m => (m.Folder, m.Name)).ToList());
+        foreach (var from in moved.GroupBy(m => m.Site)) notices.Moved(sources.NameOf(from.Key), from.Select(m => (m.Folder, m.Name)).ToList());
         updated.Clear();
         moved.Clear();
     }
 
     // ---- small things
-
-    private string NameOf(string site) => sources.Of(site)?.DisplayName ?? site;
 
     private void Changed(string folder)
     {
@@ -524,39 +475,24 @@ public sealed class Updater : IDisposable
         if (mods.TryGetValue(folder, out var mod)) Decide([mod]);
     }
 
-    private void Drop(string folder) { if (jobs.Find(j => j.Mod.Folder == folder && j.Stage != Stage.Swapping) is { } job) Remove(job); }
-    private void DropUnasked(Func<Job, bool> which) { foreach (var j in jobs.Where(j => !j.Asked && j.Stage != Stage.Swapping && which(j)).ToList()) Remove(j); }
+    private void Drop(string folder) { if (jobs.Find(j => j.Folder == folder && j.Stage != JobStage.Swapping) is { } job) Remove(job); }
+    private void DropUnasked(Func<UpdateJob, bool> which) { foreach (var j in jobs.Where(j => !j.Asked && j.Stage != JobStage.Swapping && which(j)).ToList()) Remove(j); }
 
-    private void Remove(Job job)
+    private void Remove(UpdateJob job)
     {
         job.Stop.Cancel();
-        if (jobs.Remove(job) && job.Stage != Stage.Queued) cleanWanted = true;
+        if (jobs.Remove(job) && job.Stage != JobStage.Queued) clean.Ask();
         viewsWanted = true;
     }
 
-    private void Clean(Workspace ws)
+    /// <param name="staged">Also what a stopped download left; otherwise only the old versions, so a long batch doesn't keep them all until its end.</param>
+    private void Clean(Workspace ws, OneAtATime which, bool staged) => Run(() =>
     {
-        (cleanWanted, cleaning) = (false, true);
-        Run(() =>
-        {
-            ws.Clean(true);
-            ws.RemoveIfEmpty();
-            Post(() => cleaning = false);
-            return Task.CompletedTask;
-        }, () => cleaning = false);
-    }
-
-    /// <summary>The old versions of a long batch go one by one, not all at the end.</summary>
-    private void EmptyTrash(Workspace ws)
-    {
-        (trashWanted, emptying) = (false, true);
-        Run(() =>
-        {
-            ws.Clean(false);
-            Post(() => emptying = false);
-            return Task.CompletedTask;
-        }, () => emptying = false);
-    }
+        ws.Clean(staged);
+        if (staged) ws.RemoveIfEmpty();
+        Post(which.Ended);
+        return Task.CompletedTask;
+    }, which.Ended);
 
     private void Post(Action action) => inbox.Enqueue(action);
 
@@ -577,31 +513,8 @@ public sealed class Updater : IDisposable
     private void MakeViews()
     {
         (viewsWanted, nextViews) = (false, env.Now() + TimeSpan.FromMilliseconds(250));
-        var next = new Dictionary<string, ModView>(StringComparer.OrdinalIgnoreCase);
-        var shown = new Dictionary<string, Picture>(StringComparer.OrdinalIgnoreCase);
-        foreach (var mod in mods.Values)
-        {
-            var d = Of(mod);
-            UpdateProblem? problem = problems.TryGetValue(mod.Folder, out var p) ? p : null;
-            if (ModViews.Of(mod, d, problem, Progress(mod.Folder), NameOf) is { } v) next[mod.Folder] = v;
-            if (!config.HidePictures && d.Picture is { } picture) shown[mod.Folder] = picture;
-        }
-        (views, pictures) = (next, shown);
-        settings = new SettingsView(sources.All.Select(s => new SiteView(s.Id, s.DisplayName, ModeOf(s))).ToList(),
-                                    sources.All is [var only] ? checks.StatusOf(only.Id) : string.Join("\n", sources.All.Select(s => $"{s.DisplayName}: {checks.StatusOf(s.Id)}")),
-                                    sources.All.Any(s => checks.CanAsk(s.Id)),
-                                    next.Values.Where(v => v.NeedsAnswer).Select(v => (v.Folder, v.Name)).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList()) { ShowPictures = !config.HidePictures };
+        shown = builder.Make(mods.Values.Select(m => new ModState(m, Of(m), problems.TryGetValue(m.Folder, out var p) ? p : null, jobs.Find(j => j.Folder == m.Folder)?.Shown)), Modes, !config.HidePictures);
     }
-
-    private JobProgress? Progress(string folder) => jobs.Find(j => j.Mod.Folder == folder) is not { } job ? null
-        : job is { Stage: Stage.Ready, HeldUp: { } held } ? new JobProgress(held, false, true)
-        : new JobProgress(job.Stage switch
-        {
-            Stage.Queued => "waiting for its turn",
-            Stage.Downloading => $"downloading {(int)(job.Progress * 100)}%",
-            Stage.Ready when job.Waiting != null => "waiting: " + job.Waiting,
-            _ => "updating",
-        }, job.Stage == Stage.Ready && job.Skippable && !job.Asked, false);
 
     /// <summary>A swap under way is finished at the next start: the journal has it.</summary>
     public void Dispose()
