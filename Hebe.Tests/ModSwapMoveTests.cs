@@ -55,13 +55,17 @@ public partial class ModSwapTests
 
         public SwapStart Start(PackBuilder? pack = null, params LostChoice[] agreed) => Start(new Move(FakeSite.Managers.OwnCopy(Space.Mod(Hs))!, [], agreed), pack);
 
+        /// <summary>The scan to start with; a fresh one unless the test sets it.</summary>
+        public Func<FolderScan?>? Scan;
+
         public SwapStart Start(Move move, PackBuilder? pack = null)
         {
             pack ??= World.New();
             Space.Create();
             Space.ToTrash(Space.New(Hs));
             pack.Folder(Space.New(Hs));
-            return Swap.Start(Space, Hs, PackMeta.OfFolder(Space.New(Hs))!, PackBuilder.Offer("sha"), move with { Groups = ModGroups.OfPack(Space.New(Hs))! });
+            return Swap.Start(Space, Hs, PackMeta.OfFolder(Space.New(Hs))!, PackBuilder.Offer("sha"), move with { Groups = ModGroups.OfPack(Space.New(Hs))! },
+                              Scan == null ? FolderScan.Of(Space.Mod(Hs), () => Now) : Scan());
         }
 
         public void Run(int seconds = 30) { for (int i = 0; i < seconds * 4 && Swap.Busy; i++) { Swap.Tick(); Now = Now.AddMilliseconds(250); } }
@@ -196,6 +200,38 @@ public partial class ModSwapTests
         w.At = null;
         w.Now = until;
         Assert.IsType<SwapStart.Started>(w.Start(null, Gone));
+    }
+
+    [Fact] // [EDGE-sources-22]
+    public void OldScan_NotAccepted()
+    {
+        using var w = new CopyWorld();
+        w.Scan = () => null;
+        Assert.IsType<SwapStart.ScanFirst>(w.Start(null, Gone));
+        var seen = FolderScan.Of(w.Space.Mod(Hs), () => w.Now);
+        w.Scan = () => seen;
+        w.Now = w.Now.AddSeconds(5.1);
+        Assert.IsType<SwapStart.ScanFirst>(w.Start(null, Gone));
+        w.AssertCopy();
+        Assert.False(w.Swap.Busy);
+        Assert.Empty(w.Sim.Writes);
+        w.Now = w.Now.AddSeconds(-0.2);
+        Assert.IsType<SwapStart.Started>(w.Start(null, Gone));
+    }
+
+    [Fact] // [EDGE-sources-22]
+    public void WrittenAfterTheScan_PutBack()
+    {
+        using var w = new CopyWorld();
+        var seen = FolderScan.Of(w.Space.Mod(Hs), () => w.Now);
+        w.Scan = () => seen;
+        var written = w.Now.AddSeconds(-1);
+        File.SetLastWriteTimeUtc(w.In("old.txt"), written);
+        w.Sim.Events.Clear();
+        Assert.Equal(written + ModSwap.Quiet, Assert.IsType<SwapStart.NotQuiet>(w.Start(null, Gone)).Until);
+        w.AssertCopy();
+        Assert.False(w.Swap.Busy);
+        Assert.Empty(w.Sim.Events);
     }
 
     [Fact] // [EDGE-helio-redirect-8]

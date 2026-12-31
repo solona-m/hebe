@@ -16,10 +16,19 @@ public abstract record SwapStart
     /// <summary>The mod is gone, isn't an ordinary folder, or Heliosphere keeps it now.</summary>
     public sealed record NotOurs : SwapStart;
     public sealed record NoJournal : SwapStart;
+    /// <summary>All is well, but a fresh <see cref="FolderScan"/> is needed first.</summary>
+    public sealed record ScanFirst : SwapStart;
     /// <summary>Something wrote into the folder a moment ago, maybe Heliosphere.</summary>
     public sealed record NotQuiet(DateTime Until) : SwapStart;
     /// <summary>The pack lacks options the player uses and wasn't told of. <paramref name="Missing"/> has them all, by exact name.</summary>
     public sealed record LosesChoice(IReadOnlyList<LostChoice> Missing) : SwapStart;
+}
+
+/// <summary>When anything in a mod's folder was last written. Reading through a large mod takes long, so it is done before the swap, off the game thread.</summary>
+/// <param name="At">When the scan ended.</param>
+public readonly record struct FolderScan(DateTime LastWritten, DateTime At)
+{
+    public static FolderScan Of(string folder, Func<DateTime> now) => new(Workspace.LastWritten(folder, now()), now());
 }
 
 /// <summary>Taking a mod over from Heliosphere: the copy as it was scanned, the new pack's groups, and the losses the player agreed to.</summary>
@@ -71,6 +80,8 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
     /// <summary>How long a folder of Heliosphere's making must have been left alone: it may be in the middle of an update.</summary>
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
 
+    private static readonly TimeSpan ScanLasts = TimeSpan.FromSeconds(5);
+
     private readonly Action<TimeSpan> sleep = sleep ?? Thread.Sleep;
     private readonly Queue<SwapRecord> leftovers = new();
     private Running? current;
@@ -98,7 +109,7 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
     /// <summary>There is something in the trash.</summary>
     public event Action? Discarded;
 
-    public SwapStart Start(Workspace workspace, string folder, PackMeta pack, Offer offer, Move? move = null)
+    public SwapStart Start(Workspace workspace, string folder, PackMeta pack, Offer offer, Move? move = null, FolderScan? scan = null)
     {
         if (Busy) return new SwapStart.Wait();
         string target = workspace.Mod(folder);
@@ -125,7 +136,11 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
             log($"Penumbra didn't answer before the update of {folder}: {e.Message}");
             return new SwapStart.Wait();
         }
-        if (mustBeQuiet && QuietAt(target) is var at && at > now()) return new SwapStart.NotQuiet(at);
+        if (mustBeQuiet)
+        {
+            if (scan is not { } s || now() - s.At > ScanLasts) return new SwapStart.ScanFirst();
+            if (s.LastWritten + Quiet > now()) return new SwapStart.NotQuiet(s.LastWritten + Quiet);
+        }
         if (!workspace.ToTrash(workspace.Old(folder))) return new SwapStart.InUse();
         if (!journal.Save(r)) return new SwapStart.NoJournal();
         Begin(r, workspace);
@@ -136,9 +151,10 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
             return new SwapStart.InUse();
         }
         step?.Invoke("old set aside");
-        // Heliosphere took the mod over, or updated it, in the last moment
+        // Heliosphere took the mod over, or updated it, in the last moment. This scan can't wait for the background: until the new
+        // folder is in, Penumbra reads files that aren't there
         bool taken = move == null ? OtherManagers.HasMarker(workspace.Old(folder)) : managers.OwnCopy(workspace.Old(folder)) != move.Copy;
-        var quietAt = mustBeQuiet && !taken ? QuietAt(workspace.Old(folder)) : default;
+        var quietAt = mustBeQuiet && !taken ? Workspace.LastWritten(workspace.Old(folder), now()) + Quiet : default;
         if (taken || quietAt > now())
         {
             if (Workspace.Move(workspace.Old(folder), target)) End(); else PutBackLater();
@@ -163,8 +179,6 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
         StartRestoring();
         return new SwapStart.Started();
     }
-
-    private DateTime QuietAt(string path) => Workspace.LastWritten(path, now()) + Quiet;
 
     /// <summary>
     /// After a start: finishes or undoes what the journal and .hebe say was going on. The folders are put right even

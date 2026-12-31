@@ -25,6 +25,9 @@ public sealed class UpdateJob(InstalledMod mod, Offer offer, bool asked)
     /// <summary>What the player was told holds it up.</summary>
     public string? HeldUp;
     public int Refusals;
+    /// <summary>For a folder of Heliosphere's making; good for one try.</summary>
+    public FolderScan? Scan;
+    public bool Scanning;
     public DateTime NextTry;
     public readonly CancellationTokenSource Stop = new();
 

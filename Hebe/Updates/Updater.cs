@@ -379,15 +379,18 @@ public sealed class Updater : IDisposable
         foreach (var job in jobs.Where(j => j.Stage == JobStage.Ready).ToList())
         {
             if (why != null) { (job.Waiting, job.Skippable) = (why, false); continue; }
-            if (env.Now() < job.NextTry) continue;
+            if (job.Scanning || env.Now() < job.NextTry) continue;
             string folder = job.Mod.Folder;
             if (!job.Asked && WaitsForOthers(folder)) { (job.Waiting, job.Blocked, job.Skippable) = ("another plugin is using temporary settings", true, true); job.NextTry = env.Now() + TimeSpan.FromSeconds(10); continue; }
             (job.Waiting, job.Skippable) = (null, false);
             job.Stage = JobStage.Swapping;
-            switch (swap.Start(ws, folder, job.Pack!.Meta, job.Offer, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Pack.Groups, job.Agreed) : null))
+            var looked = job.Scan;
+            job.Scan = null;
+            switch (swap.Start(ws, folder, job.Pack!.Meta, job.Offer, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Pack.Groups, job.Agreed) : null, looked))
             {
                 case SwapStart.Started: viewsWanted = true; return;
                 case SwapStart.NotOurs: Remove(job); scan.Ask(); notBefore[folder] = checks.NextOf(job.Offer.Source); break;   // the scan may see nothing new
+                case SwapStart.ScanFirst: job.Stage = JobStage.Ready; LookAt(ws, job); break;
                 case SwapStart.LosesChoice(var missing): Hold(job, missing); break;
                 case SwapStart.NotQuiet(var until): (job.Stage, job.Blocked, job.Waiting, job.NextTry) = (JobStage.Ready, true, "the mod's folder was just changed", until); break;
                 case SwapStart.Wait: (job.Stage, job.NextTry) = (JobStage.Ready, env.Now() + TimeSpan.FromSeconds(5)); break;
@@ -403,6 +406,18 @@ public sealed class Updater : IDisposable
             viewsWanted = true;
             if (swap.Busy) return;
         }
+    }
+
+    /// <summary>The swap is tried again in the frame that gets the answer.</summary>
+    private void LookAt(Workspace ws, UpdateJob job)
+    {
+        job.Scanning = true;
+        Run(() =>
+        {
+            var seen = FolderScan.Of(ws.Mod(job.Folder), env.Now);
+            Post(() => (job.Scan, job.Scanning) = (seen, false));
+            return Task.CompletedTask;
+        }, () => job.Scanning = false);
     }
 
     private bool WaitsForOthers(string folder)

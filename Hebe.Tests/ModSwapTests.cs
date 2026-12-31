@@ -56,7 +56,7 @@ public partial class ModSwapTests
             pack ??= New();
             Space.Create();
             pack.Folder(Space.New(FolderName));
-            return Swap.Start(Space, FolderName, PackMeta.OfFolder(Space.New(FolderName))!, PackBuilder.Offer("sha"));
+            return Swap.Start(Space, FolderName, PackMeta.OfFolder(Space.New(FolderName))!, PackBuilder.Offer("sha"), scan: FolderScan.Of(Space.Mod(FolderName), () => Now));
         }
 
         public void Run(int seconds = 30) { for (int i = 0; i < seconds * 4 && Swap.Busy; i++) { Swap.Tick(); Now = Now.AddMilliseconds(250); } }

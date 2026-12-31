@@ -11,7 +11,7 @@ differ, and that some of the site's packs lack options the Heliosphere version h
 
 ## Decision
 
-- A copy is Solona's only when the marker (author ID, default variant), the mod's name and its website all say so, and exactly one mod on
+- Each site names its author's account on Heliosphere; solona.art is the only one that does. A copy is Solona's only when the marker (author ID, default variant), the mod's name and its website all say so, and exactly one mod on
   the site has that name. Anything else is Heliosphere's and never touched.
 - It moves by itself when the source's setting is Automatic and the site's version is at least as high as both versions the copy states.
 - Before anything moves, the player's choices in every collection are compared with the new pack. If one would be lost, nothing changes;
@@ -19,6 +19,8 @@ differ, and that some of the site's packs lack options the Heliosphere version h
 - The same whole-folder swap as an update (ADR 0002). The folder keeps its name, since settings, journal and records go by it. The
   journal records the copy's marker, so that a marker found in the mod's place later can be told to be Heliosphere's.
 - The folder must have been left alone for two minutes, before and after the rename: Heliosphere may be in the middle of an update.
+  The look before the rename runs in the background and counts for five seconds, since reading through a large mod would stop the game.
+  The look after it runs at once: until the new folder is in, Penumbra still lists files that aren't there. That second look is the guarantee.
 - What is remembered goes by Heliosphere's ID of the mod, because its folder names contain the version. A mod moves by itself once. If
   Heliosphere puts it back, only the button moves it again.
 - The site can stop automatic moves for a mod with `askBeforeMove` in its feed.

@@ -53,11 +53,14 @@ public partial class UpdaterTests
         private readonly List<Task> background = [];
         private Task Background(Func<Task> work)
         {
+            if (Queue != null) { Queue.Add(work); return Task.CompletedTask; }
             int held = Held;
             var t = work();
             if (Held == held) background.Add(t);   // a check the test holds back isn't waited for
             return t;
         }
+        /// <summary>When set, background work waits here until the test runs it.</summary>
+        public List<Func<Task>>? Queue;
         private int Held => MoreSites.OfType<FakeSite>().Sum(m => m.Held);
 
         public string Mods => Temp["mods"];

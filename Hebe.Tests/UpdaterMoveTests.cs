@@ -454,7 +454,72 @@ public partial class UpdaterTests
         Assert.True(HasMarker(s));
         Assert.Equal("2.0.0", s.VersionOf("Rose - by Solona"));
         Assert.Equal(["updated Rose - by Solona"], s.Notices.Said);
-        Assert.InRange(s.Sim.PlacesAsked(Hs), 1, 7);   // looked at once per wait, however often the button is pressed
+        Assert.InRange(s.Sim.PlacesAsked(Hs), 1, 14);   // looked at twice per wait, before and after the scan, however often the button is pressed
+    }
+
+    /// <summary>The pack is ready, and the scan of the folder is asked for but hasn't run.</summary>
+    private static Site AtTheScan()
+    {
+        var s = new Site { NotNow = "you are in combat" }.Publish("iris", V2()).Install(Copy(), Hs).Begin().Run();
+        s.Queue = [];
+        s.Run(5);
+        Assert.Empty(s.Queue);   // [EDGE-sources-49] nothing is read in combat
+        s.NotNow = null;
+        s.Run(5);
+        Assert.Single(s.Queue);
+        Assert.Equal((true, false), (HasMarker(s), s.Swap.Busy));
+        return s;
+    }
+
+    private static void RunQueue(Site s) { var work = s.Queue!; s.Queue = null; foreach (var w in work) w().GetAwaiter().GetResult(); }
+
+    [Theory] // [AC-sources-8] [EDGE-sources-48]
+    [InlineData(1)]
+    [InlineData(60)]
+    public void FirstScan_InTheBackground_HoweverLong(int seconds)
+    {
+        using var s = AtTheScan();
+        s.Now = s.Now.AddSeconds(seconds);
+        RunQueue(s);
+        s.Updater.Tick();
+        Assert.False(HasMarker(s));   // in the frame that got the answer
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf(Hs));
+        Assert.Equal(["moved Iris"], s.Notices.Said);
+    }
+
+    [Fact] // [EDGE-sources-23]
+    public void JobGoneDuringScan_Ignored()
+    {
+        using var s = AtTheScan();
+        s.Updater.Choose(Hs, UpdateMode.Never);
+        s.Run(1);
+        RunQueue(s);
+        s.Run();
+        Assert.True(HasMarker(s));
+        Assert.Equal(Kept, s.View(Hs)!.Text);
+        Assert.Empty(s.Notices.Said);
+    }
+
+    [Fact] // [EDGE-sources-49]
+    public void NoScanDuringAnotherSwap()
+    {
+        const string rose = "Rose - by Solona", link = "https://solona.art/mods/rose/";
+        using var s = new Site().Publish("iris", V2()).Install(Copy(), Hs).Install(V1(rose, link));
+        Touch(s);
+        s.Begin().Run(112);
+        int asked = s.Sim.PlacesAsked(Hs);
+        s.Publish("rose", V2(rose, link));
+        s.Updater.CheckNow();
+        for (int i = 0; i < 40; i++)
+        {
+            s.Run(0.25);
+            if (s.Swap.Busy && s.Swap.Touching == null) Assert.Equal(asked, s.Sim.PlacesAsked(Hs));
+        }
+        Assert.True(s.Swap.Busy);   // past the two minutes, the other mod's swap still under way
+        Assert.True(HasMarker(s));
+        s.Run(60);
+        Assert.False(HasMarker(s));
     }
 
     [Fact] // [EDGE-helio-redirect-15]
