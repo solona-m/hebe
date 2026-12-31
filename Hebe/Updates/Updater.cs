@@ -35,9 +35,10 @@ public sealed partial class Updater : IDisposable
     private readonly ConcurrentQueue<Action> inbox = new();
     private readonly List<UpdateJob> jobs = [];
     private readonly Dictionary<string, UpdateProblem> problems = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DateTime> notBefore = new(StringComparer.Ordinal);
-    /// <summary>Packs that couldn't be put in place for a passing reason, by folder and hash.</summary>
-    private readonly HashSet<(string, string)> failedBefore = [];
+    /// <summary>When a pack that failed is tried again by itself. Another pack for the same mod doesn't wait.</summary>
+    private readonly Dictionary<string, (string Sha, DateTime Until)> notBefore = new(StringComparer.Ordinal);
+    /// <summary>Folder and hash of packs that were downloaded, at least in part, for nothing.</summary>
+    private readonly HashSet<(string, string)> wasted = [];
     private readonly HashSet<(string, string, string)> announced = [];
     private readonly List<(string, string)> updated = [];
     private readonly List<(string Site, string Folder, string Name)> moved = [];
@@ -325,7 +326,7 @@ public sealed partial class Updater : IDisposable
 
     private void Enqueue(InstalledMod mod, Offer offer, bool asked, IReadOnlyList<LostChoice>? agreed = null)
     {
-        if (!asked && notBefore.TryGetValue(mod.Folder, out var t) && env.Now() < t) return;
+        if (!asked && OnHold(mod.Folder, offer)) return;
         if (jobs.Find(j => j.Folder == mod.Folder) is { } job)
         {
             if ((job.Offer.Sha256 == offer.Sha256 && job.Offer.Source == offer.Source) || job.Stage == JobStage.Swapping) return;
@@ -337,6 +338,8 @@ public sealed partial class Updater : IDisposable
         jobs.Add(new UpdateJob(mod, offer, asked) { Agreed = agreed ?? [] });
         viewsWanted = true;
     }
+
+    private bool OnHold(string folder, Offer offer) => notBefore.TryGetValue(folder, out var hold) && hold.Sha == offer.Sha256 && env.Now() < hold.Until;
 
     // ---- downloading
 
@@ -373,9 +376,12 @@ public sealed partial class Updater : IDisposable
             var r = store.Edit(folder, job.Offer.Source);
             (r.TriedSha, r.TriedAt) = (job.Offer.Sha256, env.Now());
         }
-        // a pack that was downloaded in vain twice isn't downloaded at every check
-        else if (problem is UpdateProblem.Disk or UpdateProblem.FolderInUse or UpdateProblem.PenumbraSilent && !failedBefore.Add((folder, job.Offer.Sha256))) notBefore[folder] = env.Now() + Day;
-        else notBefore[folder] = checks.NextOf(job.Offer.Source);
+        else
+        {
+            // the second time, it isn't downloaded at every check any more
+            bool again = job.Progress > 0 && !wasted.Add((folder, job.Offer.Sha256));
+            notBefore[folder] = (job.Offer.Sha256, again ? env.Now() + Day : checks.NextOf(job.Offer.Source));
+        }
         Remove(job);
     }
 
@@ -398,7 +404,7 @@ public sealed partial class Updater : IDisposable
             switch (swap.Start(ws, folder, job.Pack!.Meta, job.Offer, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Pack.Groups, job.Agreed) : null, looked))
             {
                 case SwapStart.Started: viewsWanted = true; return;
-                case SwapStart.NotOurs: Remove(job); scan.Ask(); notBefore[folder] = checks.NextOf(job.Offer.Source); break;   // the scan may see nothing new
+                case SwapStart.NotOurs: Remove(job); scan.Ask(); notBefore[folder] = (job.Offer.Sha256, checks.NextOf(job.Offer.Source)); break;   // the scan may see nothing new
                 case SwapStart.ScanFirst: job.Stage = JobStage.Ready; LookAt(ws, job); break;
                 case SwapStart.LosesChoice(var missing): Hold(job, missing); break;
                 case SwapStart.NotQuiet(var until): (job.Stage, job.Blocked, job.Waiting, job.NextTry) = (JobStage.Ready, true, "the mod's folder was just changed", until); break;
@@ -463,7 +469,7 @@ public sealed partial class Updater : IDisposable
         }
         store.SaveNow();
         problems.Remove(folder);
-        failedBefore.Remove((folder, sha));
+        wasted.Remove((folder, sha));
         // after a restart neither the job nor the mods are known yet; a moved mod isn't shown by its "[HS] …" name
         string name = done.HeliosphereId != null && job != null ? ModViews.Shown(job.Offer, job.Mod)
             : done.HeliosphereId == null && mods.ContainsKey(folder) ? ModViews.NameOf(mods, folder)

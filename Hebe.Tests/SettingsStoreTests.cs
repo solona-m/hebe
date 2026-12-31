@@ -77,6 +77,29 @@ public class SettingsStoreTests
         Assert.Equal(2, w.OnDisk().SourceModes.Count);
     }
 
+    [Fact]
+    public void FailedSaves_GetRarer_AndCatchUp()
+    {
+        using var w = new World();
+        var s = w.Open();
+        s.Edit("a").Choice = UpdateMode.Never;
+        Directory.CreateDirectory(w.File);   // in the way, so the whole file is written beside it at each try
+        string beside = w.File + ".new";
+        int tries = 0;
+        for (int i = 0; i < 3600; i++)
+        {
+            File.Delete(beside);
+            s.Tick();
+            if (File.Exists(beside)) tries++;
+            w.Now += TimeSpan.FromSeconds(1);
+        }
+        Assert.InRange(tries, 15, 20);
+        Directory.Delete(w.File);
+        w.Now += SettingsStore.SaveSeldom;
+        s.Tick();
+        Assert.Equal(UpdateMode.Never, w.OnDisk().Mods["a"].Choice);
+    }
+
     [Fact] // [AC-sources-8]
     public void FailedSave_EveryTenSeconds()
     {

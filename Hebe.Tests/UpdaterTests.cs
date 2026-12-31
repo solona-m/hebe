@@ -235,7 +235,7 @@ public partial class UpdaterTests
         using var s = new Site().Publish("iris", V1()).Install(V1()).Begin();
         s.Sim.Throws.Add(call);
         s.Run(120);
-        Assert.InRange(s.Log.Count, 1, 6);   // 480 frames; the updater and the swap each say it once a minute
+        Assert.InRange(s.Log.Count, 2, 6);   // 480 frames; the updater and the swap each say it once a minute
         s.Sim.Throws.Clear();
         s.Run();
         Assert.Contains("up to date", s.View()!.Text);
@@ -253,26 +253,63 @@ public partial class UpdaterTests
         Assert.Empty(s.Log);
     }
 
-    [Fact]
-    public void UpdateThatKeepsFailing_IsDownloadedAFewTimesADay()
+    /// <summary>Runs through this many checks, with whatever makes the update fail.</summary>
+    private static void Checks(Site s, int count)
     {
-        using var s = new Site().Publish("iris", V2()).Install(V1());
-        s.DuringDownload = () => s.Sim.Throws.Add("Add");   // Penumbra stops answering just when the new version goes in
-        s.Begin();
-        for (int i = 0; i < 19; i++)
+        for (int i = 0; i < count; i++)
         {
             s.Run(2);
             s.Sim.Throws.Clear();
             s.Run(60);
             s.Now += TimeSpan.FromHours(4);
         }
+    }
+
+    [Theory]
+    [InlineData("Penumbra silent")]
+    [InlineData("no room to unpack")]
+    public void UpdateThatKeepsFailing_IsDownloadedTwiceThenDaily(string how)
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        if (how == "Penumbra silent") s.DuringDownload = () => s.Sim.Throws.Add("Add");   // just when the new version goes in
+        else s.Free = 1 << 20;   // enough for the download
+        s.Begin();
+        Checks(s, 1);
+        Assert.Equal(1, s.Downloads);
+        Checks(s, 1);
+        Assert.Equal(2, s.Downloads);
+        Checks(s, 17);
+        Assert.Equal(4, s.Downloads);
         Assert.Equal("1.0.0", s.VersionOf());
-        Assert.Equal("Penumbra", s.View()!.Text.Split(' ').FirstOrDefault(w => w == "Penumbra"));
-        Assert.InRange(s.Downloads, 3, 5);   // twice, then once a day
-        s.DuringDownload = null;
+        Assert.Contains(how == "Penumbra silent" ? "Penumbra didn't answer" : "enough disk space", s.View()!.Text);
+        (s.DuringDownload, s.Free) = (null, long.MaxValue);
         s.Updater.Update(Iris);
         s.Run(60);
         Assert.Equal("2.0.0", s.VersionOf());   // the button doesn't wait
+    }
+
+    [Fact]
+    public void NewerPack_DoesntWaitForTheFailedOne()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.DuringDownload = () => s.Sim.Throws.Add("Add");
+        s.Begin();
+        Checks(s, 2);
+        s.DuringDownload = null;
+        s.Publish("iris", new PackBuilder { Name = Iris, Website = "https://solona.art/mods/iris/", Version = "3.0.0" }.File("a.txt", "3"));
+        Checks(s, 1);
+        Assert.Equal("3.0.0", s.VersionOf());
+    }
+
+    [Fact]
+    public void NoRoomForTheDownload_TriedAtEveryCheck()
+    {
+        using var s = new Site { Free = 1 }.Publish("iris", V2()).Install(V1()).Begin();
+        Checks(s, 3);
+        Assert.Equal(0, s.Downloads);
+        s.Free = long.MaxValue;
+        Checks(s, 1);
+        Assert.Equal("2.0.0", s.VersionOf());
     }
 
     [Fact] // [EDGE-sources-6]
