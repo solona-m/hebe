@@ -9,7 +9,7 @@ public sealed class SolonaArtSource(HttpFetcher http) : IUpdateSource
 
     private volatile SolonaFeed? feed;
 
-    public string Id => "solona.art";
+    public string Id => SolonaFeed.Site;
     public string DisplayName => "solona.art";
     public UpdateMode DefaultMode => UpdateMode.Automatic;
 

@@ -4,7 +4,7 @@ namespace Hebe.Core;
 /// <summary>A site Hebe can update mods from. solona.art is the only one today.</summary>
 public interface IUpdateSource
 {
-    /// <summary>The key of the player's setting for this source.</summary>
+    /// <summary>Its name in the settings, see <see cref="SourceId"/>.</summary>
     string Id { get; }
     string DisplayName { get; }
     /// <summary>What happens until the player chooses otherwise.</summary>

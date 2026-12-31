@@ -25,6 +25,10 @@ public sealed record SwapRecord(string ModRoot, string Folder, SwapStage Stage, 
     public string? HeliosphereId { get; init; }
     public string? MarkerSha { get; init; }
 
+    /// <summary>The site the pack is from, and its name there. Null in a journal of 2612.32 or older, when there was only one site.</summary>
+    public string? Source { get; init; }
+    public string? Key { get; init; }
+
     /// <summary>The names are used as paths, so a record from a damaged file must not lead anywhere else.</summary>
     public bool IsSane() => ModRoot is { Length: > 0 } && Path.IsPathFullyQualified(ModRoot) && Folder != null && PackPaths.IsFolderIn(ModRoot, Folder)
                             && FeedSha != null && OldName != null && NewVersion != null && ListPath != null && Collections != null && Enum.IsDefined(Stage)

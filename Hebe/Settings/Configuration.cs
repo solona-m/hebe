@@ -10,6 +10,8 @@ public sealed class ModRecord
 {
     /// <summary>The player's choice for this mod; null follows the setting for its source.</summary>
     public UpdateMode? Choice { get; set; }
+    /// <summary>The site everything below is about, except <see cref="WaitingSince"/>. Older versions of Hebe drop it.</summary>
+    public string? Source { get; set; }
     /// <summary>The feed's hash when the mod was first seen or last installed.</summary>
     public string? BaselineSha { get; set; }
     /// <summary>Which of the source's mods that hash is for.</summary>
@@ -27,6 +29,12 @@ public sealed class ModRecord
     public DateTime? TriedAt { get; set; }
     /// <summary>Since when an update has waited for another plugin's temporary settings.</summary>
     public DateTime? WaitingSince { get; set; }
+    /// <summary>What a newer Hebe wrote is kept.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    public bool IsAbout(string source) => (Source ?? Configuration.FirstSource) == source;
+
+    internal bool SaysSomething => BaselineSha != null || BaselineKey != null || InstalledSha != null || ConfirmedKey != null || AuthorAccepted || Refused || TriedSha != null;
 }
 
 /// <summary>What Hebe remembers about one of Solona's mods on Heliosphere, by Heliosphere's ID: its folder names change with every version.</summary>
@@ -38,6 +46,7 @@ public sealed class HeliosphereRecord
     public UpdateMode? Choice { get; set; }
     /// <summary>Moves that didn't go through, by the hash of the copy's marker: two folders can hold the same mod in different versions.</summary>
     public Dictionary<string, HeldMove> Held { get; set; } = [];
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
 /// <summary>The pack isn't downloaded again by itself while the site and the copy stay as they are.</summary>
@@ -46,11 +55,17 @@ public sealed class HeldMove
     public string? Pack { get; set; }
     /// <summary>By exact name. Empty when the pack itself didn't work.</summary>
     public List<LostChoice> Missing { get; set; } = [];
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
 public sealed class Configuration
 {
-    public int Version { get; set; } = 1;
+    public const int Format = 2;
+    /// <summary>The only site before settings named one. Not a const, so that no other class holds the text.</summary>
+    public static readonly string FirstSource = "solona.art";
+
+    /// <summary>As the file has it; 0 in a new one. Saving raises it to <see cref="Format"/>, never lowers it.</summary>
+    public int Version { get; set; }
     /// <summary>Only what the player chose; a source's own default is never written down.</summary>
     public Dictionary<string, UpdateMode> SourceModes { get; set; } = [];
     /// <summary>By Penumbra's folder name.</summary>
@@ -61,6 +76,7 @@ public sealed class Configuration
 
     /// <summary>Said this way round because a value left at its default isn't written.</summary>
     public bool HidePictures { get; set; }
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault, Converters = { new JsonStringEnumConverter() } };
 
@@ -72,6 +88,8 @@ public sealed class Configuration
         c.SourceModes ??= [];
         c.Mods ??= [];
         foreach (var k in c.Mods.Where(m => m.Value == null).Select(m => m.Key).ToList()) c.Mods.Remove(k);
+        // at every version: an older Hebe drops the site but keeps the number
+        foreach (var m in c.Mods.Values.Where(m => m.Source == null && m.SaysSomething)) m.Source = SiteOf(m.ConfirmedKey) ?? SiteOf(m.BaselineKey) ?? FirstSource;
         c.Heliosphere = (c.Heliosphere ?? []).Where(h => h.Value != null).ToDictionary(h => h.Key, h => h.Value);
         foreach (var h in c.Heliosphere.Values)
         {
@@ -81,8 +99,11 @@ public sealed class Configuration
         return c;
     }
 
+    private static string? SiteOf(string? key) => key?.IndexOf('/') is > 0 and var at && SourceId.IsValid(key[..at]) ? key[..at] : null;
+
     public bool Save(string file)
     {
+        Version = Math.Max(Version, Format);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);

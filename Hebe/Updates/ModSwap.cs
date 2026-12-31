@@ -76,7 +76,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     /// <summary>There is something in the trash.</summary>
     public event Action? Discarded;
 
-    public SwapStart Start(Workspace workspace, string folder, PackMeta pack, string feedSha, Move? move = null)
+    public SwapStart Start(Workspace workspace, string folder, PackMeta pack, Offer offer, Move? move = null)
     {
         if (Busy) return SwapStart.Wait;
         string target = workspace.Mod(folder);
@@ -95,8 +95,8 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
                 if (Missing.Except(move.Agreed).Any()) return SwapStart.LosesChoice;
             }
             string name = installed?.Name ?? "";
-            r = new SwapRecord(workspace.ModRoot, folder, SwapStage.Swapping, feedSha, name, pack.Version, place, IsDefaultName(place, name), saved)
-                { HeliosphereId = move?.Copy.Id, MarkerSha = move?.Copy.MarkerSha };
+            r = new SwapRecord(workspace.ModRoot, folder, SwapStage.Swapping, offer.Sha256, name, pack.Version, place, IsDefaultName(place, name), saved)
+                { HeliosphereId = move?.Copy.Id, MarkerSha = move?.Copy.MarkerSha, Source = offer.Source, Key = offer.Key };
         }
         catch (Exception e) when (IsPenumbras(e))
         {

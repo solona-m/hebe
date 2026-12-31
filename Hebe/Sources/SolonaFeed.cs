@@ -12,6 +12,7 @@ namespace Hebe.Sources;
 /// </summary>
 public sealed partial class SolonaFeed
 {
+    public const string Site = "solona.art";
     public const int MaxBytes = 4 * 1024 * 1024;
 
     private sealed record Entry(string Slug, string Name, string PackName, string Author, string Version, long Size, string Sha256, bool Auto, Picture? Picture = null, bool AskBeforeMove = false);
@@ -76,7 +77,7 @@ public sealed partial class SolonaFeed
         {
             if (mods.TryGetValue(slug, out var e) || (renames.TryGetValue(slug, out var now) && mods.TryGetValue(now, out e))) return new MatchResult.Found(Make(e, slug));
             if (hidden.TryGetValue(HiddenId(slug), out var h))
-                return new MatchResult.Found(new Offer(h.Slug, slug, FeedText.Clean(mod.Name), "", h.Version, h.Size, h.Sha256, h.Auto, null));
+                return new MatchResult.Found(new Offer(Site, h.Slug, slug, FeedText.Clean(mod.Name), "", h.Version, h.Size, h.Sha256, h.Auto, null));
             return new MatchResult.None();
         }
         if (confirmedKey != null && mods.TryGetValue(confirmedKey, out var confirmed)) return new MatchResult.Found(Make(confirmed, confirmed.Slug));
@@ -93,7 +94,7 @@ public sealed partial class SolonaFeed
     private static string HiddenId(string slug) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"https://solona.art/mods/{slug}/")));
 
     private static Offer Make(Entry e, string downloadSlug) =>
-        new(e.Slug, downloadSlug, e.Name, e.Author, e.Version, e.Size, e.Sha256, e.Auto, $"https://solona.art/mods/{e.Slug}/") { Picture = e.Picture, AskBeforeMove = e.AskBeforeMove };
+        new(Site, e.Slug, downloadSlug, e.Name, e.Author, e.Version, e.Size, e.Sha256, e.Auto, $"https://solona.art/mods/{e.Slug}/") { Picture = e.Picture, AskBeforeMove = e.AskBeforeMove };
 
     private static Entry? Read(JsonElement e, string slug) =>
         Text(e, "name", 200) is { Length: > 0 } name && Text(e, "packName", 200) is { } pack && Text(e, "author", 200) is { } author && ReadHidden(e) is { } rest

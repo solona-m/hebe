@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Hebe.Core;
 using Hebe.Updates;
 
 namespace Hebe.Tests.Support;
@@ -98,6 +99,9 @@ internal sealed class PackBuilder
             foreach (var (name, data) in entries) Put(zip, name, data);
         return ms.ToArray();
     }
+
+    /// <summary>For tests that only care about the pack's hash.</summary>
+    public static Offer Offer(string sha, string source = "solona.art") => new(source, "iris", "iris", "Iris", "Solona", "2.0.0", 1, sha, true, null);
 
     public static string Sha(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 

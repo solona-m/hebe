@@ -56,7 +56,7 @@ public partial class ModSwapTests
             pack ??= New();
             Space.Create();
             pack.Folder(Space.New(FolderName));
-            return Swap.Start(Space, FolderName, PackMeta.OfFolder(Space.New(FolderName))!, "sha");
+            return Swap.Start(Space, FolderName, PackMeta.OfFolder(Space.New(FolderName))!, PackBuilder.Offer("sha"));
         }
 
         public void Run(int seconds = 30) { for (int i = 0; i < seconds * 4 && Swap.Busy; i++) { Swap.Tick(); Now = Now.AddMilliseconds(250); } }
@@ -211,7 +211,7 @@ public partial class ModSwapTests
         World.New().Folder(w.Space.New(Folder));
         var meta = PackMeta.OfFolder(w.Space.New(Folder))!;
         using (File.OpenRead(Path.Combine(w.Space.New(Folder), "new.txt")))
-            Assert.Equal(SwapStart.Started, w.Swap.Start(w.Space, Folder, meta, "sha"));
+            Assert.Equal(SwapStart.Started, w.Swap.Start(w.Space, Folder, meta, PackBuilder.Offer("sha")));
         Assert.True(w.IsOld);   // without a single Tick
         Assert.Equal(2, w.Sleeps);
         w.Run();
@@ -264,7 +264,7 @@ public partial class ModSwapTests
         });
         w.Space.Create();
         World.New().Folder(w.Space.New(Folder));
-        Assert.Equal(SwapStart.NotOurs, swap.Start(w.Space, Folder, PackMeta.OfFolder(w.Space.New(Folder))!, "sha"));
+        Assert.Equal(SwapStart.NotOurs, swap.Start(w.Space, Folder, PackMeta.OfFolder(w.Space.New(Folder))!, PackBuilder.Offer("sha")));
         Assert.True(w.IsOld);
         Assert.False(swap.Busy);
         Assert.Empty(w.Sim.Writes);
@@ -775,5 +775,25 @@ public partial class ModSwapTests
         Until(w, "swapped");
         w.Journal.Save(w.Journal.Load().Record! with { ModRoot = "C:\\mods\0" });
         Assert.Equal(JournalState.Damaged, w.Journal.Load().State);
+    }
+
+    [Fact] // [AC-sources-9] [EDGE-sources-6]
+    public void JournalFrom2612_32_Finishes()
+    {
+        using var w = new World();
+        SwapRecord? done = null;
+        Until(w, "swapped");
+        string root = System.Text.Json.JsonSerializer.Serialize(w.Space.ModRoot), a = w.Sim.A.Id.ToString();
+        File.WriteAllText(w.Temp[@"config\journal.json"], $$$"""
+            {"ModRoot":{{{root}}},"Folder":"{{{Folder}}}","Stage":1,"FeedSha":"sha","OldName":"Iris","NewVersion":"2.0.0","ListPath":"","ListNameIsDefault":true,
+             "Collections":[{"Id":"{{{a}}}","Settings":{"Enabled":true,"Priority":7,"Options":{"Size":["Large"],"Gone":["X"],"Parts":["Belt"] } } }],"Restored":false,"HeliosphereId":null,"MarkerSha":null}
+            """);
+        w.Sim = w.Sim.Restart();
+        w.Swap = w.Make();
+        w.Swap.Installed += r => done = r;
+        Assert.True(w.Swap.Recover());
+        w.Run();
+        w.AssertNew();
+        Assert.Equal(("sha", null, null), (done!.FeedSha, done.Source, done.Key));   // the updater takes that for the first site
     }
 }

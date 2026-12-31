@@ -7,7 +7,7 @@ namespace Hebe.Tests;
 public class RuleTests
 {
     private static Offer Offer(string version = "1.2.0", string sha = FeedTests.Sha1, bool auto = true) =>
-        new("iris", "iris", "Iris", "Solona", version, 1000, sha, auto, "https://solona.art/mods/iris/");
+        new("solona.art", "iris", "iris", "Iris", "Solona", version, 1000, sha, auto, "https://solona.art/mods/iris/");
 
     [Theory] // [EDGE-hebe-core-6]
     [InlineData("1.1", "1.1.0", 0)]

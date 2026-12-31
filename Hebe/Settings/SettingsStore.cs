@@ -14,8 +14,8 @@ public sealed class SettingsStore
     private readonly Action<string> log;
     private DateTime next;
     private bool changed;
-    /// <summary>A damaged file's content, until its copy is written.</summary>
-    private byte[]? damaged;
+    /// <summary>What must be copied before the file may be replaced, and where to: a damaged file, or one of another version.</summary>
+    private (byte[] Content, string To, bool Replace)? keep;
 
     public SettingsStore(string file, IEnumerable<string> sources, Func<DateTime> now, Action<string> log)
     {
@@ -37,6 +37,19 @@ public sealed class SettingsStore
         return r;
     }
 
+    /// <summary>
+    /// The mod's record, to be changed for this site. What was remembered for another one goes: only the player's choice, the wait
+    /// and the hash of the pack in the folder say something about every site.
+    /// </summary>
+    public ModRecord Edit(string folder, string source)
+    {
+        var r = Edit(folder);
+        if (r.Source != null && r.Source != source)
+            Current.Mods[folder] = r = new ModRecord { Choice = r.Choice, WaitingSince = r.WaitingSince, InstalledSha = r.InstalledSha, Unknown = r.Unknown };
+        r.Source = source;
+        return r;
+    }
+
     /// <summary>What is kept for a mod from Heliosphere, to be changed.</summary>
     public HeliosphereRecord EditCopy(string id)
     {
@@ -52,7 +65,7 @@ public sealed class SettingsStore
     {
         changed = true;
         if (!Loaded) return false;
-        if (!KeepDamaged() || !Current.Save(file))
+        if (!Keep() || !Current.Save(file))
         {
             next = now() + SaveAgain;
             return false;
@@ -84,23 +97,40 @@ public sealed class SettingsStore
             return;
         }
         (Loaded, next) = (true, default);
-        try { Current = Configuration.Parse(bytes); }
+        try
+        {
+            Current = Configuration.Parse(bytes);
+            changed = Current.Version < Configuration.Format;
+            if (Current.Version != Configuration.Format) keep = (bytes, Path.ChangeExtension(file, $".v{Current.Version}.json"), false);
+        }
         catch (Exception e) when (e is JsonException or NotSupportedException)
         {
             // the player may have turned automatic updates or pictures off in it
             log($"Hebe's settings can't be read, so updates only notify until you choose again. {e.Message}");
             Current = new Configuration { SourceModes = sources.ToDictionary(s => s, _ => UpdateMode.NotifyOnly), HidePictures = true };
-            damaged = bytes;
-            KeepDamaged();
+            keep = (bytes, file + ".bad", true);
+            Keep();
         }
     }
 
-    private bool KeepDamaged()
+    /// <summary>Written beside and renamed, so a copy that was cut off never counts as one.</summary>
+    private bool Keep()
     {
-        if (damaged == null) return true;
-        try { File.WriteAllBytes(file + ".bad", damaged); }
+        if (keep is not var (content, to, replace)) return true;
+        try
+        {
+            if (replace || !File.Exists(to))
+            {
+                using (var fs = new FileStream(to + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    fs.Write(content);
+                    fs.Flush(true);
+                }
+                File.Move(to + ".tmp", to, replace);
+            }
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-        damaged = null;
+        keep = null;
         return true;
     }
 }

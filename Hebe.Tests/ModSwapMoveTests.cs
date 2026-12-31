@@ -61,7 +61,7 @@ public partial class ModSwapTests
             Space.Create();
             Space.ToTrash(Space.New(Hs));
             pack.Folder(Space.New(Hs));
-            return Swap.Start(Space, Hs, PackMeta.OfFolder(Space.New(Hs))!, "sha", move with { Groups = ModGroups.OfPack(Space.New(Hs))! });
+            return Swap.Start(Space, Hs, PackMeta.OfFolder(Space.New(Hs))!, PackBuilder.Offer("sha"), move with { Groups = ModGroups.OfPack(Space.New(Hs))! });
         }
 
         public void Run(int seconds = 30) { for (int i = 0; i < seconds * 4 && Swap.Busy; i++) { Swap.Tick(); Now = Now.AddMilliseconds(250); } }

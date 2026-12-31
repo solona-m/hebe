@@ -105,9 +105,9 @@ public sealed class Updater : IDisposable
     public void Update(string folder) => Post(() => Ask(folder));
     /// <param name="shown">The losses the page named when the button was pressed.</param>
     public void Move(string folder, IReadOnlyList<LostChoice> shown) => Post(() => Ask(folder, shown));
-    public void AcceptAuthor(string folder) => Post(() => { store.Edit(folder).AuthorAccepted = true; Changed(folder); });
-    public void Confirm(string folder, string key) => Post(() => { store.Edit(folder).ConfirmedKey = key; Changed(folder); });
-    public void Refuse(string folder) => Post(() => { store.Edit(folder).Refused = true; Drop(folder); Changed(folder); });
+    public void AcceptAuthor(string folder) => Post(() => { store.Edit(folder, source.Id).AuthorAccepted = true; Changed(folder); });
+    public void Confirm(string folder, string key) => Post(() => { store.Edit(folder, source.Id).ConfirmedKey = key; Changed(folder); });
+    public void Refuse(string folder) => Post(() => { store.Edit(folder, source.Id).Refused = true; Drop(folder); Changed(folder); });
     public void AskAgain(string folder) => Post(() => { store.Edit(folder).Refused = false; Changed(folder); });
     public void Choose(string folder, UpdateMode? mode) => Post(() =>
     {
@@ -290,7 +290,7 @@ public sealed class Updater : IDisposable
             var offer = match switch { MatchResult.Found f => f.Offer, MatchResult.Suggest { Offers: [var only] } => only, _ => null };
             if (offer is not { Auto: true }) continue;
             bool newer = IsNewer(mod, offer);
-            if (Baseline(known, offer) == null) { known = store.Edit(mod.Folder); (known.BaselineSha, known.BaselineKey) = (offer.Sha256, offer.Key); }
+            if (Baseline(known, offer) == null) { known = store.Edit(mod.Folder, offer.Source); (known.BaselineSha, known.BaselineKey) = (offer.Sha256, offer.Key); }
             if (!newer || match is not MatchResult.Found || (UpdateRules.AsksAuthor(mod.Author, offer) && known?.AuthorAccepted != true)) continue;
             var mode = ModeOf(mod);
             if (mode == UpdateMode.Automatic) Enqueue(mod, offer, false);
@@ -446,7 +446,7 @@ public sealed class Updater : IDisposable
         problems[folder] = problem;
         if (UpdateProblems.IsAboutTheFile(problem))
         {
-            var r = store.Edit(folder);
+            var r = store.Edit(folder, job.Offer.Source);
             (r.TriedSha, r.TriedAt) = (job.Offer.Sha256, env.Now());
         }
         else notBefore[folder] = nextCheck;
@@ -467,7 +467,7 @@ public sealed class Updater : IDisposable
             if (!job.Asked && WaitsForOthers(folder)) { (job.Waiting, job.Blocked, job.Skippable) = ("another plugin is using temporary settings", true, true); job.NextTry = env.Now() + TimeSpan.FromSeconds(10); continue; }
             (job.Waiting, job.Skippable) = (null, false);
             job.Stage = Stage.Swapping;
-            switch (swap.Start(ws, folder, job.Pack!, job.Offer.Sha256, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Groups, job.Agreed) : null))
+            switch (swap.Start(ws, folder, job.Pack!, job.Offer, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Groups, job.Agreed) : null))
             {
                 case SwapStart.Started: viewsWanted = true; return;
                 case SwapStart.NotOurs: Remove(job); (scanWanted, notBefore[folder]) = (true, nextCheck); break;   // the scan may see nothing new
@@ -507,12 +507,15 @@ public sealed class Updater : IDisposable
     {
         var (folder, sha) = (done.Folder, done.FeedSha);
         var job = jobs.Find(j => j.Mod.Folder == folder);
-        var r = store.Edit(folder);
+        string site = done.Source ?? Configuration.FirstSource;
+        bool other = store.Mod(folder)?.IsAbout(site) == false;
+        var r = store.Edit(folder, site);
+        if (other) r.BaselineKey = done.Key;
         (r.BaselineSha, r.InstalledSha, r.TriedSha, r.TriedAt, r.WaitingSince) = (sha, sha, null, null, null);
         if (done.HeliosphereId is { } id)
         {
             r.Choice = ChoiceOf(folder, id);
-            r.BaselineKey = job?.Offer.Key;   // not of whatever was in this folder before
+            r.BaselineKey = done.Key ?? job?.Offer.Key;   // not of whatever was in this folder before
             var copy = store.EditCopy(id);
             copy.Moved = true;
             copy.Held.Remove(done.MarkerSha ?? "");

@@ -8,8 +8,11 @@ public enum UpdateMode
     Never,
 }
 
-/// <summary>The current pack of one mod. <see cref="Key"/> names it in the config; for a hidden mod it is the ID, never its address.</summary>
-public sealed record Offer(string Key, string DownloadSlug, string DisplayName, string Author, string Version, long Size, string Sha256, bool Auto, string? Page)
+/// <summary>
+/// The current pack of one mod. <see cref="Key"/> names it in the settings and starts with "&lt;source&gt;/", except solona.art's.
+/// For a hidden mod it is the ID, never its address.
+/// </summary>
+public sealed record Offer(string Source, string Key, string DownloadSlug, string DisplayName, string Author, string Version, long Size, string Sha256, bool Auto, string? Page)
 {
     /// <summary>Its picture on the site; a hidden mod never has one.</summary>
     public Picture? Picture { get; init; }
