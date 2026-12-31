@@ -30,7 +30,7 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
     {
         public sealed record Ready(int Width, int Height, string Path) : Result;
         public sealed record NotSaved : Result;
-        public sealed record Failed : Result;
+        public sealed record Failed(DateTime At) : Result;
     }
 
     private sealed class Load(Picture picture, DateTime opened)
@@ -105,7 +105,7 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
     /// <summary>A failure counts even if it came while the page was closed and nobody looked.</summary>
     private void Drop()
     {
-        if (current is { Result: Result.Failed }) failed[current.Picture.Src] = now() + TryAgain;
+        if (current is { Result: Result.Failed f }) failed[current.Picture.Src] = f.At + TryAgain;
         current?.Stop.Cancel();
         current = null;
     }
@@ -122,7 +122,7 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
             catch (Exception e)
             {
                 log($"{load.Picture.Slug}: no picture: {e.Message}");
-                load.Result = new Result.Failed();
+                load.Result = new Result.Failed(now());
             }
         });
     }

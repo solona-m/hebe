@@ -286,6 +286,20 @@ public class PictureTests
         Assert.Equal(2, w.Asked);
     }
 
+    [Fact] // [EDGE-hebe-previews-9] the ten minutes count from the failure, not from when it was noticed
+    public void FailureLongAgo_IsTriedAtOnce()
+    {
+        using var w = new World { Answer = _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) };
+        var hold = new TaskCompletionSource();
+        w.Http.Before = (_, _) => hold.Task;
+        w.Open(P(), 0.5);
+        hold.SetResult();
+        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        w.Now = w.Now.AddMinutes(11);
+        w.Answer = _ => FakeHttp.Bytes(Jpeg());
+        Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
+    }
+
     [Theory] // [EDGE-hebe-previews-11]
     [InlineData(false)]
     [InlineData(true)]
