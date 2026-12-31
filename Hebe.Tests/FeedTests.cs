@@ -35,6 +35,46 @@ public class FeedTests
     internal static InstalledMod Installed(string website, string name = "Iris - by Solona", string author = "Solona", string version = "1.0.0") =>
         new("Iris - by Solona", name, author, version, website);
 
+    private static MatchResult Copy(string name, string author, params JsonObject[] mods) =>
+        Parse(Feed(mods)).Match(Installed("https://heliosphere.app/mod/abcd", "[HS] " + name, author) with { Heliosphere = new("id", name, "1.0.0", "sha") }, "iris");
+
+    [Fact] // [AC-helio-redirect-1]
+    public void Copy_MatchesByName()
+    {
+        foreach (var name in new[] { "Iris", "Iris - by Solona" })
+        {
+            var offer = Assert.IsType<MatchResult.Found>(Copy(name, "Solona", Mod("iris"), Mod("rose", "Rose", "Rose - by Solona"))).Offer;
+            Assert.Equal(("iris", "iris", false), (offer.Key, offer.DownloadSlug, offer.AskBeforeMove));
+        }
+        Assert.IsType<MatchResult.Found>(Copy("In the pack", "Solona", Mod("iris", packName: "In the pack")));
+    }
+
+    [Fact] // [EDGE-helio-redirect-3]
+    public void Copy_NoneTwinOrNoAuto_NoMatch()
+    {
+        Assert.IsType<MatchResult.None>(Copy("Rose", "Solona", Mod("iris")));
+        Assert.IsType<MatchResult.None>(Copy("iris", "Solona", Mod("iris")));
+        Assert.IsType<MatchResult.None>(Copy("Iris", "Solona", Mod("iris"), Mod("iris-2")));
+        Assert.IsType<MatchResult.None>(Copy("Iris", "Solona", Mod("iris"), Mod("iris-2", packName: "", author: "", version: "", auto: false)));
+        Assert.IsType<MatchResult.None>(Copy("Iris", "Solona", Mod("iris", packName: "", author: "", version: "", auto: false)));
+    }
+
+    [Fact] // [EDGE-helio-redirect-2]
+    public void Copy_OtherAuthor_NoMatch() => Assert.IsType<MatchResult.None>(Copy("Iris", "Somebody Else", Mod("iris")));
+
+    [Theory] // [EDGE-helio-redirect-29]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData("null", true)]
+    [InlineData("\"no\"", true)]
+    [InlineData("0", true)]
+    public void AskBeforeMove_AnythingButFalseAsks(string value, bool asks)
+    {
+        var mod = Mod("iris");
+        mod["askBeforeMove"] = JsonNode.Parse(value);
+        Assert.Equal(asks, ((MatchResult.Found)Copy("Iris", "Solona", mod)).Offer.AskBeforeMove);
+    }
+
     [Fact] // [EDGE-hebe-core-1]
     public void UnknownSchema_ChangesNothing_SaysUpdatePlugin()
     {

@@ -56,6 +56,54 @@ public class ModViewTests
         Assert.Equal(UpdateMode.Never, View(record: new() { Choice = UpdateMode.Never })!.Choice);
     }
 
+    [Fact] // [AC-helio-redirect-5] [AC-helio-redirect-6] [AC-helio-redirect-11]
+    public void Copy_PerState()
+    {
+        var mod = new InstalledMod("hs-iris", "[HS] Iris (Default)", "Solona", "1.0.0", "https://heliosphere.app/mod/abcd") { Heliosphere = new("id", "Iris", "1.0.0", "sha") };
+        ModView? Of(bool newer = true, UpdateMode mode = UpdateMode.Automatic, HeldMove? held = null, bool moved = false, UpdateProblem? problem = null, bool tried = false, JobProgress? job = null, ModRecord? record = null) =>
+            ModViews.Of(new ModFacts(mod, Feed.Match(mod, null), record, newer, tried, problem, job) { Copy = new() { Moved = moved }, Choice = mode, Mode = mode, Held = held }, "solona.art");
+        void Is(ModView? v, string text, bool button)
+        {
+            Assert.Equal(text, v!.Text);
+            Assert.Equal(button, v.CanMove);
+            Assert.True(v.HasChoice);
+            Assert.False(v.CanUpdate || v.CanReinstall || v.NeedsAnswer);
+        }
+        const string ready = "This mod is also on solona.art. Hebe can keep it up to date from there instead of Heliosphere.";
+        const string never = "Heliosphere keeps this mod up to date, as you chose.", failed = "Hebe: the move to solona.art didn't work.";
+        var bad = new HeldMove { Pack = FeedTests.Sha1 };
+        var missing = new HeldMove { Pack = FeedTests.Sha1, Missing = [new("Top", "YAB S"), new("Feet", null), new("Long", new string('x', 150))] };
+        Is(Of(), ready, true);
+        Is(Of(mode: UpdateMode.NotifyOnly), ready, true);
+        Assert.Null(Of(newer: false));
+        Is(Of(mode: UpdateMode.Never), never, false);
+        Is(Of(newer: false, mode: UpdateMode.Never), never, false);   // the way back stays open
+        Is(Of(mode: UpdateMode.Never, held: bad, moved: true, job: new("updating", false, false)), never, false);
+        Is(Of(job: new("waiting: the mod's folder was just changed", false, false), held: bad), "Hebe: waiting: the mod's folder was just changed", false);
+        Is(Of(job: new("waiting: another plugin is using temporary settings", true, false)), "Hebe: waiting: another plugin is using temporary settings", true);
+        Is(Of(job: new("Close that window.", false, true)), "Close that window.", false);
+        Is(Of(held: bad, moved: true), failed, true);
+        var lost = Of(held: missing, moved: true);
+        Is(lost, $"This mod is also on solona.art, but that version doesn't have options you use: Top: YAB S; Feet: nothing chosen; Long: {new string('x', 99)}…. Hebe leaves it with Heliosphere unless you move it.", true);
+        Assert.Equal(missing.Missing, lost!.Missing);   // the click carries the exact names
+        Is(Of(problem: UpdateProblem.Network), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Network)}.", true);
+        Is(Of(problem: UpdateProblem.Mismatch, tried: true, moved: true), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Mismatch)}.", false);
+        Is(Of(tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", false);
+        Is(Of(held: missing, tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", false);   // no button that does nothing
+        Is(Of(moved: true), "Hebe has moved this mod to solona.art before, so it leaves this copy with Heliosphere.", true);
+        Assert.True(Of(record: new() { Refused = true })!.CanAskAgain);
+        Assert.Null(ModViews.PictureOf(mod, Feed.Match(mod, null), null));
+    }
+
+    [Fact] // [AC-helio-redirect-7]
+    public void MovedNotice_SaysWhereItUpdatesFrom()
+    {
+        Assert.Equal("Mod now updates from solona.art", NoticeText.MovedTitle(1));
+        Assert.Equal("3 mods now update from solona.art", NoticeText.MovedTitle(3));
+        Assert.Equal("Iris\nIt came from Heliosphere. You'll see it after a redraw or a zone change.", NoticeText.Moved([("f", "Iris")]));
+        Assert.Equal("Iris\nRose\nThey came from Heliosphere. You'll see it after a redraw or a zone change.", NoticeText.Moved([("f", "Iris"), ("g", "Rose")]));
+    }
+
     private static string? PictureOf(string site = "https://solona.art/mods/iris/", string name = "Iris - by Solona", string author = "Solona", ModRecord? record = null)
     {
         var mod = new InstalledMod("folder", name, author, "9.0.0", site);

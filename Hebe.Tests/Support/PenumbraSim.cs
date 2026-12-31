@@ -124,7 +124,9 @@ internal sealed class PenumbraSim(string root) : IPenumbra
         Raise(Added, "added", folder);
     }
 
-    public string ListPlace(string folder) { Check("ListPlace"); return mods[folder].Place; }
+    private readonly Dictionary<string, int> placesAsked = [];
+    public int PlacesAsked(string folder) => placesAsked.GetValueOrDefault(folder);
+    public string ListPlace(string folder) { Check("ListPlace"); placesAsked[folder] = PlacesAsked(folder) + 1; return mods[folder].Place; }
 
     public bool SetListPlace(string folder, string path)
     {
@@ -213,7 +215,14 @@ internal sealed class PenumbraSim(string root) : IPenumbra
         {
             var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
             if (json["Broken"] != null) return null;   // a pack Hebe finds fine and Penumbra doesn't
-            if (json["FileVersion"]!.GetValue<int>() < 4) { json["FileVersion"] = 4; File.WriteAllText(file, json.ToJsonString()); }
+            if (json["FileVersion"]!.GetValue<int>() < 4) 
+            {
+                json["FileVersion"] = 4;
+                var old = Directory.GetFiles(Path.Combine(Root, folder), "group_*.json").Order().ToList();
+                if (old.Count > 0) json["Groups"] = new JsonArray(old.Select(g => JsonNode.Parse(File.ReadAllText(g))).ToArray());
+                old.ForEach(File.Delete);
+                File.WriteAllText(file, json.ToJsonString());
+            }
             return new Mod { Name = json["Name"]!.GetValue<string>(), Groups = ModGroups.Read(json.ToJsonString()) };
         }
         catch (Exception e) when (e is IOException or JsonException) { return null; }

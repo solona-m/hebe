@@ -49,6 +49,20 @@ public class RuleTests
     [Fact] // [EDGE-hebe-core-9]
     public void SamePackIsNotInstalledTwice() => Assert.False(UpdateRules.IsNewer("1.0.0", Offer(), FeedTests.Sha1, installedSha: FeedTests.Sha1));
 
+    [Theory] // [EDGE-helio-redirect-4]
+    [InlineData("1.2.0", "1.2.0", true)]
+    [InlineData("1.1", "1.0", true)]
+    [InlineData("1.3", "1.0", false)]
+    [InlineData("1.0", "1.3", false)]
+    [InlineData("beta", "1.0", false)]
+    [InlineData("1.0", "", false)]
+    public void CanMove_BothVersions(string marker, string meta, bool expected)
+    {
+        var mod = new InstalledMod("f", "n", "Solona", meta, "");
+        Assert.Equal(expected, UpdateRules.CanMove(mod with { Heliosphere = new("id", "n", marker, "sha") }, Offer()));
+        Assert.False(UpdateRules.CanMove(mod, Offer()));
+    }
+
     [Theory] // [AC-hebe-core-10]
     [InlineData("solona ", false)]
     [InlineData("", false)]

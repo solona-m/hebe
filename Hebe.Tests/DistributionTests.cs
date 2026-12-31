@@ -14,7 +14,7 @@ public class PluginManifestTests
     {
         string c = Repo.Read("Hebe/Hebe.csproj");
         foreach (var s in new[] { "<DalamudApiLevel>15</DalamudApiLevel>", "<AssemblyName>Hebe</AssemblyName>", "<RepoUrl>https://github.com/solona-m/hebe</RepoUrl>",
-                                  "<IconUrl>https://dl.solona.info/hebe/icon.png</IconUrl>", "Requires Penumbra", "changes you made to its files are lost", "Heliosphere are left alone" })
+                                  "<IconUrl>https://dl.solona.info/hebe/icon.png</IconUrl>", "Requires Penumbra", "changes you made to its files are lost", "Solona's mods from Heliosphere move to solona.art; other authors' mods from Heliosphere are left alone." })
             Assert.Contains(s, c);
         Assert.DoesNotContain("PackageReference", c);
         Assert.True(File.Exists(Path.Combine(Repo.Root, "Hebe", "images", "icon.png")));
@@ -28,7 +28,8 @@ public class ReadmeTests
     public void Readme_SaysWhatPlayersNeed()
     {
         string r = Regex.Replace(Repo.Read("README.md"), @"\s+", " ");
-        foreach (var s in new[] { "https://dl.solona.info/repo.json", "Penumbra", "Heliosphere", "Notify only", "files you added", "no backup", "MIT", "testing-<n>", "PLUGINS_REPO_TOKEN", "asks for a mod's picture when you open its page", "Show pictures from solona.art" })
+        foreach (var s in new[] { "https://dl.solona.info/repo.json", "Penumbra", "Heliosphere", "Notify only", "files you added", "no backup", "MIT", "testing-<n>", "PLUGINS_REPO_TOKEN", "asks for a mod's picture when you open its page", "Show pictures from solona.art",
+                                  "move to solona.art and update from there", "Other authors' mods from Heliosphere are left alone", "To keep a mod with Heliosphere, set it to **Never**" })
             Assert.Contains(s, r);
     }
 

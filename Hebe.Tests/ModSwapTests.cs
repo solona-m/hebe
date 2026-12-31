@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Hebe.Tests;
 
-public class ModSwapTests
+public partial class ModSwapTests
 {
     private const string Folder = "Iris - by Solona";
 
@@ -44,7 +44,7 @@ public class ModSwapTests
         public ModSwap Make()
         {
             var s = new ModSwap(Sim, Journal, () => Now, _ => { }, _ => Sleeps++, at => { if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
-            s.Installed += (f, sha) => Said.Add("installed " + sha);
+            s.Installed += r => Said.Add("installed " + r.FeedSha);
             s.Undone += (f, why) => Said.Add("undone");
             s.Stuck += (f, why) => Said.Add("stuck");
             return s;
@@ -340,7 +340,7 @@ public class ModSwapTests
         using var w = new World();
         FileStream? hold = null;
         var swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "added") hold = File.OpenRead(w.Temp[@"config\journal.json"]); });
-        swap.Installed += (_, _) => w.Said.Add("installed");
+        swap.Installed += _ => w.Said.Add("installed");
         swap.Stuck += (_, why) => w.Said.Add("stuck " + why);
         w.Swap = swap;
         w.Start();

@@ -41,6 +41,13 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
         using var id = ImRaii.PushId("Hebe");
         Wrapped(v.Text);
         if (v.CanUpdate && ImGui.Button("Update")) updater.Update(v.Folder);
+        if (v.CanMove)
+        {
+            if (ImGui.Button("Get this from solona.art")) updater.Move(v.Folder, v.Missing);
+            if (ImGui.IsItemHovered())
+                Tip($"Replaces the mod's folder with the one from solona.art. Changes you made to its files are lost; {(v.Missing.Count > 0 ? "the options named above go to the new version's default" : "your options stay")}.\n"
+                    + "It then updates from solona.art, not from Heliosphere.");
+        }
         if (v.CanReinstall)
         {
             if (ImGui.Button("Reinstall")) updater.Update(v.Folder);
