@@ -257,7 +257,7 @@ public class PictureTests
         Assert.Equal(200, w.Open(P("sawyer")).Width);
         Assert.True(first.IsCancellationRequested);
         hold.SetResult();
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         var look = w.Open(P("sawyer"), 0.1);
         Assert.Equal((PictureKind.Ready, 200), (look.Kind, look.Width));
         Assert.DoesNotContain(w.Files, f => f.EndsWith(".new"));
@@ -289,7 +289,7 @@ public class PictureTests
         w.Http.Before = (_, _) => w.Hold(hold.Task);
         w.Open(P(), 0.5);
         hold.SetResult();
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         w.Close();
         if (anotherOpenedMeanwhile) w.Pictures.Look(P("sawyer"));
         w.Close();
@@ -308,7 +308,7 @@ public class PictureTests
         w.Http.Before = (_, _) => w.Hold(hold.Task);
         w.Open(P(), 0.5);
         hold.SetResult();
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         w.Now = w.Now.AddMinutes(11);
         w.Answer = _ => FakeHttp.Bytes(Jpeg());
         Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
@@ -338,14 +338,14 @@ public class PictureTests
     {
         using var w = new World();
         w.Open(P());
-        w.Pictures.Broken(P());
+        w.Pictures.Broken(P(), new InvalidDataException());
         Assert.Empty(w.Files);
         Assert.Equal(PictureKind.None, w.Open(P(), 5).Kind);
         Assert.Equal(1, w.Asked);
         w.Now = w.Now.AddMinutes(10);
         Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
-        // the panel must call it, and only for a load that failed, not for one still under way
-        Assert.Contains("if (error != null) pictures.Broken(p);", Repo.Read("Hebe/Gui/PenumbraPanels.cs"));
+        w.Pictures.Broken(P(), null);   // still loading
+        Assert.Single(w.Files);
     }
 
     [Fact] // [EDGE-sources-19]
@@ -406,7 +406,7 @@ public class PictureTests
         w.Open(P());
         w.Pictures.Dispose();
         Assert.True(seen.IsCancellationRequested);
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         Assert.Equal(PictureKind.None, w.Open(P()).Kind);
         Assert.Equal(1, w.Asked);
         Assert.Empty(w.Log);

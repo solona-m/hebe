@@ -35,7 +35,7 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
                 if (updater.ViewOf(folder) is { UpdateWaiting: true }) DrawTag(size);
                 return;
             }
-            if (error != null) pictures.Broken(p);
+            pictures.Broken(p, error);
         }
         ImGui.Dummy(size);
     }

@@ -76,6 +76,26 @@ public class PenumbraIpcTests
         Assert.Empty(w.Sections);
     }
 
+    [Fact] // [AC-hebe-core-15]
+    public void EveryCallback_KeepsItsErrors()
+    {
+        var gates = new Gates { Respond = (label, _) => label == "Penumbra.ApiVersion.V5" ? (PenumbraIpc.Breaking, PenumbraIpc.Features) : 0 };
+        int errors = 0;
+        void Throw() => throw new InvalidOperationException();
+        var now = new DateTime(2027, 1, 1);
+        var ipc = new PenumbraIpc(gates.Create(), new Guarded((_, _) => errors++, () => now = now.AddMinutes(1)), _ => { }, _ => Throw(), _ => Throw(), Throw);
+        ipc.ModAdded += _ => Throw();
+        ipc.ModDeleted += _ => Throw();
+        ipc.ModMoved += (_, _) => Throw();
+        ipc.KeepSection();
+        ((Action)gates.Calls.Single(c => c.Label == "Penumbra.RegisterSettingsSection").Args[0]!)();
+        Assert.Equal(1, errors);
+        Assert.Equal(7, gates.Handlers.Count(h => h.Value.Count > 0));
+        foreach (var (label, handlers) in gates.Handlers)
+            foreach (var h in handlers) gates.Fire(label, h.Method.GetParameters().Select(p => p.ParameterType == typeof(float) ? (object)1f : "mod").ToArray());
+        Assert.Equal(6, errors);   // the other two only note that Penumbra came or went
+    }
+
     [Fact] // [EDGE-hebe-core-36] [EDGE-hebe-previews-19]
     public void Dispose_LeavesNothingInPenumbra()
     {

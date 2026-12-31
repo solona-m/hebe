@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hebe.Core;
-using Hebe.Updates;
 
 namespace Hebe.Settings;
 

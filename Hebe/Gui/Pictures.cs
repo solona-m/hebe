@@ -77,10 +77,10 @@ public sealed class Pictures(UpdateSources sources, string folder, Func<DateTime
         return new PictureLook(PictureKind.Space, p.Width, p.Height);
     }
 
-    /// <summary>The file passed the checks but couldn't be decoded.</summary>
-    public void Broken(Picture p)
+    /// <summary>The file passed the checks but couldn't be decoded. Without an error it is still loading.</summary>
+    public void Broken(Picture p, Exception? error)
     {
-        if (disposed) return;
+        if (disposed || error == null) return;
         log($"{p.Slug}: its picture can't be shown");
         Drop();
         failed[p.Address] = now() + TryAgain;
