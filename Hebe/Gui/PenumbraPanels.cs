@@ -56,7 +56,7 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
         if (updater.ViewOf(folder) is not { } v) return;
         using var id = ImRaii.PushId("Hebe");
         Wrapped(v.Text);
-        if (v.CanUpdate && ImGui.Button("Update")) updater.Update(v.Folder);
+        if (v.CanUpdate && PurpleButton("Update")) updater.Update(v.Folder);
         if (v.CanMove)
         {
             if (ImGui.Button("Get this from solona.art")) updater.Move(v.Folder, v.Missing);
@@ -135,6 +135,14 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
     {
         using var wrap = ImRaii.TextWrapPos(0);
         ImGui.TextUnformatted(text);
+    }
+
+    /// <summary>In the colours of the tag on the picture, a little lighter under the mouse.</summary>
+    private static bool PurpleButton(string text)
+    {
+        using var colors = ImRaii.PushColor(ImGuiCol.Button, PictureFit.TagBack).Push(ImGuiCol.ButtonHovered, new System.Numerics.Vector4(0.541f, 0.165f, 0.541f, 1))
+                                 .Push(ImGuiCol.ButtonActive, new System.Numerics.Vector4(0.329f, 0.047f, 0.376f, 1)).Push(ImGuiCol.Text, PictureFit.TagText);
+        return ImGui.Button(text);
     }
 
     private static void Tip(string text)
