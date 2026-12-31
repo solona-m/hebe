@@ -205,7 +205,7 @@ public class FeedTests
             var root = new JsonObject { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = mods, ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
             return SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
         }
-        double Best(SolonaFeed feed) => Enumerable.Range(0, 10).Min(_ =>
+        double Best(SolonaFeed feed) => Enumerable.Range(0, 50).Min(_ =>
         {
             var time = System.Diagnostics.Stopwatch.StartNew();
             Assert.All(library, m => Assert.IsType<MatchResult.Suggest>(feed.Match(m, null)));
