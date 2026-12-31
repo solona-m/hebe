@@ -10,8 +10,6 @@ Hebe has no window. It shows itself inside Penumbra: a picture and a line on eac
 1. Open Dalamud's settings, **Experimental**, and add `https://dl.solona.info/repo.json` to **Custom Plugin Repositories**.
 2. Install **Hebe** from the plugin installer. You need Penumbra 1.7.2 or newer.
 
-While Hebe is in testing, turn on **Get plugin testing builds** in the same settings to see it.
-
 ## What it does
 
 - Finds the mods you already have from solona.art. It never installs a mod you don't have.
