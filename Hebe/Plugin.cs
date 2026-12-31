@@ -31,12 +31,12 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         guard = new Guarded((what, e) => Log.Error(e, $"Hebe: {what}"), () => DateTime.UtcNow);
-        string folder = PluginInterface.GetPluginConfigDirectory(), configFile = Path.Combine(folder, "hebe.json");
+        string folder = PluginInterface.GetPluginConfigDirectory();
         var source = new SolonaArtSource(http);
-        var config = Configuration.Load(configFile, [source.Id], m => Log.Warning(m));
+        var store = new SettingsStore(Path.Combine(folder, "hebe.json"), [source.Id], () => DateTime.UtcNow, m => Log.Warning(m));
         penumbra = new PenumbraIpc(PluginInterface, guard, m => Log.Warning(m), f => panels?.DrawMod(f), f => panels?.DrawPicture(f), () => panels?.DrawSettings());
         var swap = new ModSwap(penumbra, new SwapJournal(Path.Combine(folder, "journal.json")), () => DateTime.UtcNow, m => Log.Information(m));
-        updater = new Updater(penumbra, source, config, configFile, swap, new Notices(Notifications, guard, penumbra.OpenMod),
+        updater = new Updater(penumbra, source, store, swap, new Notices(Notifications, guard, penumbra.OpenMod),
             new UpdaterEnvironment(() => DateTime.UtcNow, work => Task.Run(work), () => ClientState.IsLoggedIn, () => SafeMoment.WhyNot(f => Condition[f], ClientState.IsGPosing),
                                    path => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace, m => Log.Information(m)));
         pictures = new Pictures(http, Path.Combine(folder, "pictures"), () => DateTime.UtcNow, work => Task.Run(work), m => Log.Information(m));

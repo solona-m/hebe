@@ -19,6 +19,7 @@ public sealed class Updater : IDisposable
     public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(4);
     private static readonly TimeSpan Day = TimeSpan.FromHours(24), Minute = TimeSpan.FromMinutes(1);
 
+    private const string CantRead = "Hebe can't read its own settings, so updates wait. Close any program that has them open. Hebe keeps trying.";
     private const string CantWrite = "Hebe can't write to its own settings folder, so updates wait. Close any program that has it open. Hebe keeps trying.";
 
     private enum Stage { Queued, Downloading, Ready, Swapping }
@@ -48,8 +49,7 @@ public sealed class Updater : IDisposable
 
     private readonly IPenumbra penumbra;
     private readonly IUpdateSource source;
-    private readonly Configuration config;
-    private readonly string configFile;
+    private readonly SettingsStore store;
     private readonly ModSwap swap;
     private readonly INotices notices;
     private readonly UpdaterEnvironment env;
@@ -62,10 +62,11 @@ public sealed class Updater : IDisposable
     private readonly HashSet<(string, string)> announced = [];
     private readonly List<(string, string)> updated = [], moved = [];
     private readonly DateTime started;
+    private Configuration config => store.Current;
 
     private Workspace? space;
     private Dictionary<string, InstalledMod> mods = new(StringComparer.Ordinal);
-    private bool recovered, scanWanted, scanning, checking, cleaning, cleanWanted, trashWanted, emptying, saveWanted, viewsWanted = true, saidNoPenumbra;
+    private bool recovered, scanWanted, scanning, checking, cleaning, cleanWanted, trashWanted, emptying, viewsWanted = true, saidNoPenumbra, saidCantRead;
     private DateTime nextCheck, nextViews, nextRecover;
     private DateTime? lastAttempt;
     private string status = "Not checked yet.";
@@ -73,9 +74,9 @@ public sealed class Updater : IDisposable
     private volatile IReadOnlyDictionary<string, Picture> pictures = new Dictionary<string, Picture>();
     private volatile SettingsView settings = SettingsView.Empty;
 
-    public Updater(IPenumbra penumbra, IUpdateSource source, Configuration config, string configFile, ModSwap swap, INotices notices, UpdaterEnvironment env)
+    public Updater(IPenumbra penumbra, IUpdateSource source, SettingsStore store, ModSwap swap, INotices notices, UpdaterEnvironment env)
     {
-        (this.penumbra, this.source, this.config, this.configFile, this.swap, this.notices, this.env) = (penumbra, source, config, configFile, swap, notices, env);
+        (this.penumbra, this.source, this.store, this.swap, this.notices, this.env) = (penumbra, source, store, swap, notices, env);
         started = env.Now();
         swap.Installed += OnInstalled;
         swap.Undone += OnUndone;
@@ -86,7 +87,7 @@ public sealed class Updater : IDisposable
         swap.Abandoned += r =>
         {
             // Heliosphere put its copy back, during the move or after it: doing it again would only go round in circles
-            if (r.HeliosphereId is { } id) { Copy(id).Moved = true; saveWanted = true; }
+            if (r.HeliosphereId is { } id) store.EditCopy(id).Moved = true;
             if (jobs.Find(j => j.Mod.Folder == r.Folder) is { } job) Remove(job);
             scanWanted = true;
         };
@@ -104,16 +105,16 @@ public sealed class Updater : IDisposable
     public void Update(string folder) => Post(() => Ask(folder));
     /// <param name="shown">The losses the page named when the button was pressed.</param>
     public void Move(string folder, IReadOnlyList<LostChoice> shown) => Post(() => Ask(folder, shown));
-    public void AcceptAuthor(string folder) => Post(() => { Record(folder).AuthorAccepted = true; Changed(folder); });
-    public void Confirm(string folder, string key) => Post(() => { Record(folder).ConfirmedKey = key; Changed(folder); });
-    public void Refuse(string folder) => Post(() => { Record(folder).Refused = true; Drop(folder); Changed(folder); });
-    public void AskAgain(string folder) => Post(() => { Record(folder).Refused = false; Changed(folder); });
+    public void AcceptAuthor(string folder) => Post(() => { store.Edit(folder).AuthorAccepted = true; Changed(folder); });
+    public void Confirm(string folder, string key) => Post(() => { store.Edit(folder).ConfirmedKey = key; Changed(folder); });
+    public void Refuse(string folder) => Post(() => { store.Edit(folder).Refused = true; Drop(folder); Changed(folder); });
+    public void AskAgain(string folder) => Post(() => { store.Edit(folder).Refused = false; Changed(folder); });
     public void Choose(string folder, UpdateMode? mode) => Post(() =>
     {
         if (mods.TryGetValue(folder, out var mod) && mod.Heliosphere is { } copy)
         {
             // the choice is for the mod, so it counts for every folder that holds it
-            Copy(copy.Id).Choice = mode;
+            store.EditCopy(copy.Id).Choice = mode;
             var same = mods.Values.Where(m => m.Heliosphere?.Id == copy.Id).ToList();
             foreach (var m in same)
             {
@@ -121,11 +122,10 @@ public sealed class Updater : IDisposable
                 if (mode == UpdateMode.Never) Drop(m.Folder);
                 DropUnasked(j => j.Mod.Folder == m.Folder);
             }
-            saveWanted = true;
             Decide(same);
             return;
         }
-        Record(folder).Choice = mode;
+        store.Edit(folder).Choice = mode;
         DropUnasked(j => j.Mod.Folder == folder);
         Changed(folder);
     });
@@ -133,10 +133,10 @@ public sealed class Updater : IDisposable
     {
         config.SourceModes[source.Id] = mode;
         DropUnasked(_ => true);
-        saveWanted = true;
+        store.Changed();
         Decide(mods.Values);
     });
-    public void ShowPictures(bool show) => Post(() => { config.HidePictures = !show; saveWanted = viewsWanted = true; });
+    public void ShowPictures(bool show) => Post(() => { config.HidePictures = !show; store.Changed(); viewsWanted = true; });
     public void CheckNow() => Post(() => { if (!checking && (lastAttempt is not { } l || env.Now() - l >= Minute)) nextCheck = env.Now(); });
 
     /// <summary>Hebe's own swap also makes Penumbra say a mod was deleted and added: those are not the player's doing.</summary>
@@ -149,7 +149,7 @@ public sealed class Updater : IDisposable
             if (config.Mods.TryGetValue(folder, out var r))
             {
                 if (r.Choice == null) config.Mods.Remove(folder); else config.Mods[folder] = new ModRecord { Choice = r.Choice };
-                saveWanted = true;
+                store.Changed();
             }
             problems.Remove(folder);
             notBefore.Remove(folder);
@@ -165,7 +165,7 @@ public sealed class Updater : IDisposable
     public void ModMoved(string from, string to) => Post(() =>
     {
         Drop(from);
-        if (config.Mods.Remove(from, out var r)) { config.Mods[to] = r; saveWanted = true; }
+        if (config.Mods.Remove(from, out var r)) { config.Mods[to] = r; store.Changed(); }
         scanWanted = true;
     });
 
@@ -173,6 +173,7 @@ public sealed class Updater : IDisposable
 
     public void Tick()
     {
+        if (!store.Loaded && !Load()) return;
         while (inbox.TryDequeue(out var action)) action();
         if (!recovered && env.Now() >= nextRecover)
         {
@@ -189,8 +190,22 @@ public sealed class Updater : IDisposable
             notices.Problem("Hebe needs Penumbra, up to date and turned on, to update your mods.", null);
         }
         Announce();
-        if (saveWanted && config.Save(configFile)) saveWanted = false;
+        store.Tick();
         if (viewsWanted || ((jobs.Count > 0 || !settings.CanCheck) && env.Now() >= nextViews)) MakeViews();
+    }
+
+    /// <summary>Until the settings are loaded nothing happens; clicks stay queued and count afterwards.</summary>
+    private bool Load()
+    {
+        store.Tick();
+        if (store.Loaded) return true;
+        if (settings.Status.Length == 0) settings = SettingsView.Empty with { Status = "Hebe can't read its settings right now. It keeps trying." };
+        if (!saidCantRead && env.Now() - started > Minute)
+        {
+            saidCantRead = true;
+            notices.Problem(CantRead, null);
+        }
+        return false;
     }
 
     private void Work()
@@ -275,7 +290,7 @@ public sealed class Updater : IDisposable
             var offer = match switch { MatchResult.Found f => f.Offer, MatchResult.Suggest { Offers: [var only] } => only, _ => null };
             if (offer is not { Auto: true }) continue;
             bool newer = IsNewer(mod, offer);
-            if (Baseline(known, offer) == null) { known ??= Record(mod.Folder); (known.BaselineSha, known.BaselineKey, saveWanted) = (offer.Sha256, offer.Key, true); }
+            if (Baseline(known, offer) == null) { known = store.Edit(mod.Folder); (known.BaselineSha, known.BaselineKey) = (offer.Sha256, offer.Key); }
             if (!newer || match is not MatchResult.Found || (UpdateRules.AsksAuthor(mod.Author, offer) && known?.AuthorAccepted != true)) continue;
             var mode = ModeOf(mod);
             if (mode == UpdateMode.Automatic) Enqueue(mod, offer, false);
@@ -308,18 +323,11 @@ public sealed class Updater : IDisposable
     private void Hold(Job job, IReadOnlyList<LostChoice> missing)
     {
         var copy = job.Mod.Heliosphere!;
-        var held = Copy(copy.Id).Held;
+        var held = store.EditCopy(copy.Id).Held;
         foreach (var old in held.Where(h => h.Value.Pack != job.Offer.Sha256).Select(h => h.Key).ToList()) held.Remove(old);
         held[copy.MarkerSha] = new HeldMove { Pack = job.Offer.Sha256, Missing = missing.ToList() };
-        saveWanted = true;
         problems.Remove(job.Mod.Folder);
         Remove(job);
-    }
-
-    private HeliosphereRecord Copy(string id)
-    {
-        if (!config.Heliosphere.TryGetValue(id, out var r)) config.Heliosphere[id] = r = new HeliosphereRecord();
-        return r;
     }
 
     private bool IsNewer(InstalledMod mod, Offer offer)
@@ -438,9 +446,8 @@ public sealed class Updater : IDisposable
         problems[folder] = problem;
         if (UpdateProblems.IsAboutTheFile(problem))
         {
-            var r = Record(folder);
+            var r = store.Edit(folder);
             (r.TriedSha, r.TriedAt) = (job.Offer.Sha256, env.Now());
-            saveWanted = true;
         }
         else notBefore[folder] = nextCheck;
         Remove(job);
@@ -486,13 +493,13 @@ public sealed class Updater : IDisposable
         bool held;
         try { held = penumbra.HasTemporarySettings(folder); }
         catch (Exception e) when (e is not OutOfMemoryException) { env.Log($"Penumbra: {e.Message}"); return true; }
-        var r = Record(folder);
+        var waiting = store.Mod(folder)?.WaitingSince;
         if (!held)
         {
-            if (r.WaitingSince != null) { r.WaitingSince = null; saveWanted = true; }
+            if (waiting != null) store.Edit(folder).WaitingSince = null;
             return false;
         }
-        if (r.WaitingSince is not { } since || since > env.Now()) { r.WaitingSince = env.Now(); saveWanted = true; return true; }
+        if (waiting is not { } since || since > env.Now()) { store.Edit(folder).WaitingSince = env.Now(); return true; }
         return env.Now() - since < Day;
     }
 
@@ -500,17 +507,17 @@ public sealed class Updater : IDisposable
     {
         var (folder, sha) = (done.Folder, done.FeedSha);
         var job = jobs.Find(j => j.Mod.Folder == folder);
-        var r = Record(folder);
+        var r = store.Edit(folder);
         (r.BaselineSha, r.InstalledSha, r.TriedSha, r.TriedAt, r.WaitingSince) = (sha, sha, null, null, null);
         if (done.HeliosphereId is { } id)
         {
             r.Choice = ChoiceOf(folder, id);
             r.BaselineKey = job?.Offer.Key;   // not of whatever was in this folder before
-            var copy = Copy(id);
+            var copy = store.EditCopy(id);
             copy.Moved = true;
             copy.Held.Remove(done.MarkerSha ?? "");
         }
-        if (!config.Save(configFile)) saveWanted = true;
+        store.SaveNow();
         problems.Remove(folder);
         // after a restart neither the job nor the mods are known yet; a moved mod isn't shown by its "[HS] …" name
         string name = done.HeliosphereId != null && job != null ? ModViews.Shown(job.Offer, job.Mod)
@@ -539,15 +546,10 @@ public sealed class Updater : IDisposable
 
     // ---- small things
 
-    private ModRecord Record(string folder)
-    {
-        if (!config.Mods.TryGetValue(folder, out var r)) { config.Mods[folder] = r = new ModRecord(); saveWanted = true; }
-        return r;
-    }
-
     private void Changed(string folder)
     {
-        saveWanted = viewsWanted = true;
+        store.Changed();
+        viewsWanted = true;
         if (mods.TryGetValue(folder, out var mod)) Decide([mod]);
     }
 
@@ -643,6 +645,6 @@ public sealed class Updater : IDisposable
         closing.Cancel();
         swap.Close();
         foreach (var j in jobs) j.Stop.Cancel();
-        if (saveWanted) config.Save(configFile);
+        store.Close();
     }
 }

@@ -118,7 +118,7 @@ public partial class UpdaterTests
             before.Heliosphere[c.Id!] = c.Copy;
         }
         Assert.True(before.Save(s.ConfigFile));
-        s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
+        s.Reload();
 
         var installed = new Old.InstalledMods().Read(s.Mods, s.Sim.Mods().Keys.ToList());
         Assert.True(installed.Count > 1500, $"{installed.Count}");

@@ -64,34 +64,21 @@ public sealed class Configuration
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault, Converters = { new JsonStringEnumConverter() } };
 
-    /// <summary>
-    /// A missing file is a fresh install, so the sources' defaults apply. One that can't be read is kept as .bad and the
-    /// sources only notify: the player may have turned automatic updates off in it. Pictures stay hidden for the same reason.
-    /// </summary>
-    public static Configuration Load(string file, IEnumerable<string> sources, Action<string> log)
+    /// <summary>Throws JsonException or NotSupportedException when it can't be read. Odd parts are left out.</summary>
+    public static Configuration Parse(ReadOnlySpan<byte> utf8)
     {
-        if (!File.Exists(file)) return new Configuration();
-        try
+        if (utf8.StartsWith("\uFEFF"u8)) utf8 = utf8[3..];
+        var c = JsonSerializer.Deserialize<Configuration>(utf8, Options) ?? throw new JsonException("empty");
+        c.SourceModes ??= [];
+        c.Mods ??= [];
+        foreach (var k in c.Mods.Where(m => m.Value == null).Select(m => m.Key).ToList()) c.Mods.Remove(k);
+        c.Heliosphere = (c.Heliosphere ?? []).Where(h => h.Value != null).ToDictionary(h => h.Key, h => h.Value);
+        foreach (var h in c.Heliosphere.Values)
         {
-            var c = JsonSerializer.Deserialize<Configuration>(File.ReadAllBytes(file), Options) ?? throw new JsonException("empty");
-            c.SourceModes ??= [];
-            c.Mods ??= [];
-            foreach (var k in c.Mods.Where(m => m.Value == null).Select(m => m.Key).ToList()) c.Mods.Remove(k);
-            c.Heliosphere = (c.Heliosphere ?? []).Where(h => h.Value != null).ToDictionary(h => h.Key, h => h.Value);
-            foreach (var h in c.Heliosphere.Values)
-            {
-                h.Held = (h.Held ?? []).Where(m => m.Value != null).ToDictionary(m => m.Key, m => m.Value);
-                foreach (var m in h.Held.Values) m.Missing = (m.Missing ?? []).Where(l => l?.Group != null).ToList();
-            }
-            return c;
+            h.Held = (h.Held ?? []).Where(m => m.Value != null).ToDictionary(m => m.Key, m => m.Value);
+            foreach (var m in h.Held.Values) m.Missing = (m.Missing ?? []).Where(l => l?.Group != null).ToList();
         }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            log($"Hebe's settings can't be read, so updates only notify until you choose again. {e.Message}");
-            try { File.Copy(file, file + ".bad", true); }
-            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
-            return new Configuration { SourceModes = sources.ToDictionary(s => s, _ => UpdateMode.NotifyOnly), HidePictures = true };
-        }
+        return c;
     }
 
     public bool Save(string file)

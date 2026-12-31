@@ -102,6 +102,7 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
     {
         var s = updater.Settings;
         using var id = ImRaii.PushId("Hebe");
+        if (s.SourceName.Length == 0) { Wrapped(s.Status); return; }   // the settings aren't loaded, so there is nothing to choose
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12);
         using (var combo = ImRaii.Combo($"{s.SourceName} mods", s.Mode == UpdateMode.Automatic ? "Automatic" : "Notify only"))
             if (combo)

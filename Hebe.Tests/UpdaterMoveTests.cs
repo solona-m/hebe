@@ -472,7 +472,7 @@ public partial class UpdaterTests
         using var s = new Site().Publish("iris", V2()).Install(Copy(), Hs);
         Directory.CreateDirectory(Path.GetDirectoryName(s.ConfigFile)!);
         File.WriteAllText(s.ConfigFile, "{ broken");
-        s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
+        s.Reload();
         s.Begin().Run();
         Assert.True(HasMarker(s));
         Assert.Equal((Ready, 0), (s.View(Hs)!.Text, s.Downloads));
@@ -483,13 +483,13 @@ public partial class UpdaterTests
     {
         using var t = new TempFolder();
         File.WriteAllText(t["hebe.json"], """{"Heliosphere":{"a":null,"b":{"Moved":true,"Held":null},"c":{"Held":{"x":null,"y":{"Pack":"p","Missing":null},"z":{"Missing":[null,{"Option":"o"},{"Group":"g"}]}}}}}""");
-        var c = Configuration.Load(t["hebe.json"], [], _ => { });
+        var c = Configuration.Parse(File.ReadAllBytes(t["hebe.json"]));
         Assert.Equal(["b", "c"], c.Heliosphere.Keys.Order());
         Assert.True(c.Heliosphere["b"].Moved);
         Assert.Empty(c.Heliosphere["c"].Held["y"].Missing);
         Assert.Equal([new LostChoice("g", null)], c.Heliosphere["c"].Held["z"].Missing);
         File.WriteAllText(t["hebe.json"], """{"Heliosphere":null}""");
-        Assert.Empty(Configuration.Load(t["hebe.json"], [], _ => { }).Heliosphere);
+        Assert.Empty(Configuration.Parse(File.ReadAllBytes(t["hebe.json"])).Heliosphere);
     }
 
     [Theory] // [EDGE-helio-redirect-18]
@@ -580,7 +580,8 @@ public partial class UpdaterTests
         s.Config.Save(s.ConfigFile);
         File.WriteAllBytes(journal, written);
         Copy().Folder(Path.Combine(s.Mods, Hs));
-        (s.Sim, s.Config) = (s.Sim.Restart(), Configuration.Load(s.ConfigFile, ["solona.art"], _ => { }));
+        s.Sim = s.Sim.Restart();
+        s.Reload();
         s.Http.Requests.Clear();
         s.Begin().Run();
         Assert.True(HasMarker(s));
@@ -597,7 +598,8 @@ public partial class UpdaterTests
         s.Updater.Dispose();
         s.Notices.Said.Clear();
         File.WriteAllBytes(journal, written);
-        (s.Sim, s.Config) = (s.Sim.Restart(), Configuration.Load(s.ConfigFile, ["solona.art"], _ => { }));
+        s.Sim = s.Sim.Restart();
+        s.Reload();
         s.Begin().Run();
         Assert.Equal(["moved Iris - by Solona"], s.Notices.Said);
     }

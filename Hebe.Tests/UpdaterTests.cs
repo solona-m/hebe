@@ -32,7 +32,8 @@ public partial class UpdaterTests
         public readonly Dictionary<string, byte[]> Packs = [];
         public readonly FakeHttp Http;
         public PenumbraSim Sim;
-        public Configuration Config = new();
+        public SettingsStore Store;
+        public Configuration Config => Store.Current;
         public readonly Notices Notices = new();
         public Updater Updater = null!;
         public ModSwap Swap = null!;
@@ -59,6 +60,8 @@ public partial class UpdaterTests
             Directory.CreateDirectory(Mods);
             Sim = new PenumbraSim(Mods);
             Http = new FakeHttp(Answer);
+            Store = null!;
+            Reload();
         }
 
         private HttpResponseMessage Answer(HttpRequestMessage r)
@@ -114,6 +117,9 @@ public partial class UpdaterTests
             return this;
         }
 
+        /// <summary>Reads the settings file again, as at a start.</summary>
+        public Site Reload() { Store = new SettingsStore(ConfigFile, ["solona.art"], () => Now, Log.Add); return this; }
+
         public Site Begin()
         {
             var journal = new SwapJournal(Temp[@"config\journal.json"]);
@@ -122,7 +128,7 @@ public partial class UpdaterTests
             Pictures = new Pictures(http, Temp[@"config\pictures"], () => Now, Background, Log.Add);
             IUpdateSource source = new SolonaArtSource(http);
             if (OtherDefault is { } d) source = new OtherSource(source, d);
-            Updater = new Updater(Sim, source, Config, ConfigFile, Swap, Notices,
+            Updater = new Updater(Sim, source, Store, Swap, Notices,
                                   new UpdaterEnvironment(() => Now, Background, () => LoggedIn, () => NotNow, _ => Free, Log.Add));
             Sim.Deleted += Updater.ModDeleted;
             Sim.Added += Updater.ModAdded;
@@ -135,7 +141,7 @@ public partial class UpdaterTests
         public ModView? View(string folder = Iris) => Updater.ViewOf(folder);
         public int ImagesAsked => Http.Addresses.Count(a => a.Contains("/img/"));
         public int Downloads => Http.Addresses.Count(a => a.Contains("/dl/"));
-        public Site Restart() { Updater.Dispose(); Pictures.Dispose(); Sim = Sim.Restart(); Config = Configuration.Load(ConfigFile, ["solona.art"], _ => { }); Http.Requests.Clear(); return Begin(); }
+        public Site Restart() { Updater.Dispose(); Pictures.Dispose(); Sim = Sim.Restart(); Reload(); Http.Requests.Clear(); return Begin(); }
         public void Dispose() { Updater?.Dispose(); Pictures?.Dispose(); Sim.LetGo(); Temp.Dispose(); }
     }
 
@@ -165,7 +171,7 @@ public partial class UpdaterTests
         Assert.True(s.View()!.CanReinstall);
         Assert.Equal(["https://solona.art/updates.json", "https://solona.art/dl/iris?update=1"], s.Http.Addresses);
         Assert.Equal([Iris], Directory.EnumerateFileSystemEntries(s.Mods).Select(Path.GetFileName));   // .hebe is gone
-        Assert.Empty(Configuration.Load(s.ConfigFile, [], _ => { }).SourceModes);   // [AC-hebe-core-2] an unchosen default isn't written
+        Assert.Empty(Configuration.Parse(File.ReadAllBytes(s.ConfigFile)).SourceModes);   // [AC-hebe-core-2] an unchosen default isn't written
     }
 
     [Fact] // [AC-hebe-core-1] [AC-hebe-core-2]
@@ -546,11 +552,33 @@ public partial class UpdaterTests
         using var s = new Site().Publish("iris", V2()).Install(V1());
         Directory.CreateDirectory(Path.GetDirectoryName(s.ConfigFile)!);
         File.WriteAllText(s.ConfigFile, "{ half a fi");
-        s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
+        s.Reload();
         s.Begin().Run();
         Assert.Equal(0, s.Downloads);
         Assert.Equal(UpdateMode.NotifyOnly, s.Updater.Settings.Mode);
         Assert.Equal("{ half a fi", File.ReadAllText(s.ConfigFile + ".bad"));
+    }
+
+    [Fact] // [AC-sources-1] [EDGE-sources-36]
+    public void SettingsInUse_EverythingWaits_ClicksCountLater()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        Directory.CreateDirectory(Path.GetDirectoryName(s.ConfigFile)!);
+        File.WriteAllText(s.ConfigFile, """{"HidePictures":true}""");
+        using (new FileStream(s.ConfigFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            s.Reload().Begin().Run();
+            s.Updater.Choose(Iris, UpdateMode.Never);
+            s.Run(100);
+            Assert.Empty(s.Http.Requests);
+            Assert.Equal(("", false), (s.Updater.Settings.SourceName, s.Updater.Settings.CanCheck));
+            Assert.Contains("keeps trying", s.Updater.Settings.Status);
+            Assert.StartsWith("problem Hebe can't read its own settings", Assert.Single(s.Notices.Said));
+        }
+        s.Run();
+        Assert.Equal(("1.0.0", 0), (s.VersionOf(), s.Downloads));
+        var saved = Configuration.Parse(File.ReadAllBytes(s.ConfigFile));
+        Assert.Equal((UpdateMode.Never, true), (saved.Mods[Iris].Choice, saved.HidePictures));
     }
 
     [Fact] // [EDGE-hebe-previews-16]
@@ -559,7 +587,7 @@ public partial class UpdaterTests
         using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1());
         Directory.CreateDirectory(Path.GetDirectoryName(s.ConfigFile)!);
         File.WriteAllText(s.ConfigFile, "{ half a fi");
-        s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
+        s.Reload();
         s.Begin().Run();
         Assert.False(s.Updater.Settings.ShowPictures);
         Assert.Null(s.Updater.PictureOf(Iris));
@@ -713,7 +741,7 @@ public partial class UpdaterTests
     public void MissingConfig_Automatic()
     {
         using var t = new TempFolder();
-        Assert.Empty(Configuration.Load(t["none.json"], ["solona.art"], _ => { }).SourceModes);
+        Assert.Empty(new SettingsStore(t["none.json"], ["solona.art"], () => default, _ => { }).Current.SourceModes);
     }
 
     [Fact] // [EDGE-hebe-core-31]
@@ -760,7 +788,7 @@ public partial class UpdaterTests
         Assert.True(s.Updater.Settings.CanCheck);
         s.Updater.ChooseForSource(UpdateMode.NotifyOnly);
         s.Run(1);
-        Assert.Equal(UpdateMode.NotifyOnly, Configuration.Load(s.ConfigFile, [], _ => { }).SourceModes["solona.art"]);
+        Assert.Equal(UpdateMode.NotifyOnly, Configuration.Parse(File.ReadAllBytes(s.ConfigFile)).SourceModes["solona.art"]);
     }
 
     [Fact]
