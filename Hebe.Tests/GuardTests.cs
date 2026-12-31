@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Dalamud.Game.ClientState.Conditions;
+using Hebe.Core;
 using Hebe.Penumbra;
 using Hebe.Tests.Support;
 using Hebe.Updates;
@@ -20,6 +21,21 @@ public class GuardTests
         foreach (var subscriber in new Action<string, string>[] { guard.Wrap<string, string>("x", (_, _) => throw new InvalidOperationException()), (_, _) => others++ }) subscriber("a", "b");
         foreach (var subscriber in new Action<string, float, float>[] { guard.Wrap<string, float, float>("x", (_, _, _) => throw new InvalidOperationException()), (_, _, _) => others++ }) subscriber("a", 1, 2);
         Assert.Equal(4, others);
+    }
+
+    [Fact]
+    public void QuietLog_SaysTheSameOnceAMinute()
+    {
+        var now = DateTime.UnixEpoch.AddDays(1);
+        var said = new List<string>();
+        var log = new QuietLog(said.Add, () => now);
+        for (int i = 0; i < 60; i++) { log.Log("a"); if (i == 0) log.Log("b"); now += TimeSpan.FromSeconds(1); }
+        Assert.Equal(["a", "b"], said);
+        log.Log("a");
+        Assert.Equal(["a", "b", "a"], said);
+        now -= TimeSpan.FromHours(1);   // the clock was set back
+        log.Log("a");
+        Assert.Equal(4, said.Count);
     }
 
     [Fact] // [EDGE-hebe-core-33]

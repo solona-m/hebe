@@ -6,7 +6,8 @@ namespace Hebe.Settings;
 /// <summary>Loads and saves hebe.json. A file that can't be read is never replaced by an empty one. Game thread only.</summary>
 public sealed class SettingsStore
 {
-    public static readonly TimeSpan LoadAgain = TimeSpan.FromSeconds(1), SaveAgain = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan LoadAgain = TimeSpan.FromSeconds(1), SaveAgain = TimeSpan.FromSeconds(10), SaveSeldom = TimeSpan.FromMinutes(1);
+    private const int SoonTries = 6;
 
     private readonly string file;
     private readonly IReadOnlyList<string> sources;
@@ -14,6 +15,7 @@ public sealed class SettingsStore
     private readonly Action<string> log;
     private DateTime next;
     private bool changed;
+    private int failed;
     /// <summary>A damaged file or one of another version, to be copied before it may be replaced.</summary>
     private (byte[] Content, string To, bool Replace)? keep;
 
@@ -64,10 +66,10 @@ public sealed class SettingsStore
         if (!Loaded) return false;
         if (!Keep() || !Current.Save(file))
         {
-            next = now() + SaveAgain;
+            next = now() + (++failed > SoonTries ? SaveSeldom : SaveAgain);   // each try writes the whole file
             return false;
         }
-        changed = false;
+        (changed, failed, next) = (false, 0, default);
         return true;
     }
 

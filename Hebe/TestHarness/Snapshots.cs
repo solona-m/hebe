@@ -18,7 +18,7 @@ namespace Hebe.Updates
                 sources.All.Select(s => new SourceSnapshot(s.Id, s.DisplayName, ModeOf(s), s.DefaultMode, checks.StatusOf(s.Id), checks.CanAsk(s.Id), s.HasList)).ToList(),
                 jobs.Select(j => new JobSnapshot(j.Folder, j.Offer.Source, j.Offer.Key, j.Offer.Version, j.Stage, j.Progress, j.Waiting)).ToList(),
                 states,
-                states.Where(m => m.Decision.StartsByItself && m.Job == null && !(notBefore.TryGetValue(m.Mod.Folder, out var t) && env.Now() < t)).Select(m => m.Mod.Folder).ToList());
+                states.Where(m => m.Decision.StartsByItself && m.Job == null && !OnHold(m.Mod.Folder, m.Decision.Offer!)).Select(m => m.Mod.Folder).ToList());
         }
     }
 }

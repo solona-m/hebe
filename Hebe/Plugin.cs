@@ -47,7 +47,7 @@ public sealed class Plugin : IDalamudPlugin
 #endif
         sources = new UpdateSources(sites);
         var store = new SettingsStore(Path.Combine(folder, "hebe.json"), sources.All.Select(s => s.Id), () => DateTime.UtcNow, warn);
-        penumbra = new PenumbraIpc(PluginInterface, guard, warn, f => panels?.DrawMod(f), f => panels?.DrawPicture(f), () => panels?.DrawSettings());
+        penumbra = new PenumbraIpc(PluginInterface, guard, new QuietLog(warn, () => DateTime.UtcNow).Log, f => panels?.DrawMod(f), f => panels?.DrawPicture(f), () => panels?.DrawSettings());
         IPenumbra mods = penumbra;
         INotices notices = new Notices(Notifications, guard, penumbra.OpenMod);
 #if HEBE_TEST_HARNESS
