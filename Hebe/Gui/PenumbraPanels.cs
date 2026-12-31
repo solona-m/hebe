@@ -20,17 +20,10 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
     /// <summary>Above the tabs. Dalamud loads the file off the game thread, and lets the texture go once it isn't drawn.</summary>
     public void DrawPicture(string folder)
     {
-        if (updater.ViewOf(folder)?.Picture is not { } p) return;
+        if (updater.PictureOf(folder) is not { } p) return;
         using var id = ImRaii.PushId("Hebe");
         var look = pictures.Look(p);
         if (look.Kind == PictureKind.None) return;
-        if (look.Kind == PictureKind.Ask)
-        {
-            // a click held while the selection changes must not count for the next mod
-            using var own = ImRaii.PushId(p.Src);
-            if (ImGui.Button("Show preview (NSFW)")) pictures.Reveal(p);
-            return;
-        }
         var (size, width) = PictureFit.Fit(look.Width, look.Height, ImGui.GetContentRegionAvail().X, ImGui.GetStyle().ScrollbarSize, ImGui.GetScrollMaxY() > 0,
                                            ImGuiHelpers.GlobalScale, ImGui.GetTextLineHeight());
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (width - size.X) / 2));

@@ -92,11 +92,10 @@ public sealed partial class SolonaFeed
         Text(e, "name", 200) is { Length: > 0 } name && Text(e, "packName", 200) is { } pack && Text(e, "author", 200) is { } author && ReadHidden(e) is { } rest
             ? rest with { Slug = slug, Name = name, PackName = pack, Author = author, Picture = ReadPicture(e, slug) } : null;
 
-    /// <summary>A bad picture costs the picture only. Without a clear NSFW flag there is none.</summary>
+    /// <summary>A bad picture costs the picture only.</summary>
     private static Picture? ReadPicture(JsonElement e, string slug) =>
         e.TryGetProperty("picture", out var p) && Text(p, "src", 200) is { } src && Number(p, "width") is { } width && Number(p, "height") is { } height
-        && p.TryGetProperty("nsfw", out var nsfw) && nsfw.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? Picture.Of(slug, src, width, height, nsfw.GetBoolean()) : null;
+            ? Picture.Of(slug, src, width, height) : null;
 
     private static int? Number(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : null;

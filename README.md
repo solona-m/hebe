@@ -17,8 +17,8 @@ While Hebe is in testing, turn on **Get plugin testing builds** in the same sett
 - Finds the mods you already have from solona.art. It never installs a mod you don't have.
 - Checks for new versions when you log in and every 4 hours, and updates them by itself. One notification tells you what changed.
 - Keeps your options, priorities and on/off state in every collection, by name, and the mod's place in your list.
-- Shows each mod's picture from solona.art above its tabs. An NSFW picture shows only after you click its button, and Hebe asks again
-  after a restart. To hide them all, turn off **Show pictures from solona.art** in Penumbra's Settings, under Hebe.
+- Shows each mod's picture from solona.art above its tabs, NSFW mods included. To hide them all, turn off
+  **Show pictures from solona.art** in Penumbra's Settings, under Hebe.
 - Waits while you are in combat, a duty, a cutscene, a loading screen or group pose.
 
 **An update replaces the mod's whole folder.** Changes you made to its files and files you added are gone, and there is no backup.
