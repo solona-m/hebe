@@ -4,12 +4,9 @@ using Hebe.Core;
 
 namespace Hebe.Updates;
 
-/// <summary>
-/// Unpacks a .pmp into a new folder. Every name and the meta.json are checked before anything is written, and the bytes
-/// are counted as they are written, since a zip's own sizes can lie.
-/// </summary>
+/// <summary>Unpacks a .pmp into a new folder. Names and meta.json are checked first; bytes are counted as written, since a zip's sizes can lie.</summary>
 /// <param name="freeSpace">Free bytes where the folder will be.</param>
-/// <param name="featuresSupported">Asks Penumbra whether it knows the pack's RequiredFeatures.</param>
+/// <param name="featuresSupported">Whether Penumbra knows the pack's RequiredFeatures.</param>
 public sealed class PackUnpacker(Func<string, long> freeSpace, Func<IReadOnlyList<string>, bool> featuresSupported)
 {
     public const int NewestFormat = 4;

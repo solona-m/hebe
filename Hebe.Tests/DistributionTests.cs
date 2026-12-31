@@ -101,7 +101,7 @@ public class PackageCheckScriptTests : IDisposable
         return path;
     }
 
-    /// <summary>Runs the script the way a person or Windows PowerShell 5.1 would, with <c>-File</c> and no <c>-RepoRoot</c>.</summary>
+    /// <summary>As a person would run it: <c>-File</c>, no <c>-RepoRoot</c>.</summary>
     private static (int Code, string Err) RunFile(string script, string zip, string version)
     {
         var psi = new ProcessStartInfo("powershell.exe") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };

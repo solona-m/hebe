@@ -10,10 +10,7 @@ using Old = Hebe.Tests.Before;
 
 namespace Hebe.Tests;
 
-/// <summary>
-/// The real updater against the frozen rule of 2612.32: one library with every kind of mod, record and setting, taken through
-/// first sight, every button, a new pack and a pack that is taken back. It is in combat all the time, so nothing is swapped.
-/// </summary>
+/// <summary>The real updater against the frozen rule of 2612.32, through every button and a new and a withdrawn pack. Always in combat, so nothing is swapped.</summary>
 public partial class UpdaterTests
 {
     private const string HelioWeb = "https://heliosphere.app/mod/abcd";

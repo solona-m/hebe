@@ -5,10 +5,7 @@ using Hebe.Core;
 
 namespace Hebe.Sources;
 
-/// <summary>
-/// Reads over https from one site's own hosts and nowhere else: also after a redirect, of which it follows three. Bodies
-/// are capped at the announced size and hashed as they arrive, so nothing unchecked is ever left on disk.
-/// </summary>
+/// <summary>Reads over https from one site's own hosts only, redirects included. Bodies are capped at the announced size and hashed as they arrive.</summary>
 public sealed class HttpFetcher : IDisposable
 {
     public const int MaxRedirects = 3;

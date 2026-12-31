@@ -6,10 +6,7 @@ using Hebe.Core;
 
 namespace Hebe.Sources;
 
-/// <summary>
-/// solona.art's updates.json, schema 1. The contract is docs/updates-feed.md in the site's repository. An entry that
-/// breaks a rule is skipped alone; a feed broken as a whole throws InvalidDataException.
-/// </summary>
+/// <summary>solona.art's updates.json, schema 1 (docs/updates-feed.md in the site's repository). A bad entry is skipped alone; a broken feed throws InvalidDataException.</summary>
 public sealed partial class SolonaFeed
 {
     public const string Site = "solona.art";
@@ -19,7 +16,7 @@ public sealed partial class SolonaFeed
 
     private readonly string download;
     private readonly Dictionary<string, Entry> mods = new(StringComparer.Ordinal);
-    /// <summary>The same entries by the name in the pack: every installed mod is matched again for each change on screen, so this can't be a search.</summary>
+    /// <summary>By the name in the pack. Every mod is matched again for each change on screen, so this can't be a search.</summary>
     private ILookup<string, Entry> byPackName = Array.Empty<Entry>().ToLookup(e => e.PackName);
     /// <summary>By the bare name, on the site or in the pack, for copies from Heliosphere.</summary>
     private ILookup<string, Entry> byPlainName = Array.Empty<Entry>().ToLookup(e => e.Name);
@@ -103,7 +100,7 @@ public sealed partial class SolonaFeed
                           // anything but a plain false asks: a stop switch that is misread must stop
                           AskBeforeMove = e.TryGetProperty("askBeforeMove", out var ask) && ask.ValueKind != JsonValueKind.False } : null;
 
-    /// <summary>A bad picture costs the picture only. The feed also says whether it is NSFW; Hebe shows it either way, because the player has the mod.</summary>
+    /// <summary>A bad picture costs the picture only. NSFW ones show too (ADR 0003).</summary>
     private static Picture? ReadPicture(JsonElement e, string slug) =>
         e.TryGetProperty("picture", out var p) && Text(p, "src", 200) is { } src && Number(p, "width") is { } width && Number(p, "height") is { } height
             && PictureAddress().Match(src) is { Success: true } m && m.Groups[1].Value == slug ? Picture.Of(Site, slug, m.Groups[2].Value, "https://solona.art/" + src, width, height) : null;

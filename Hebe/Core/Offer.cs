@@ -8,10 +8,7 @@ public enum UpdateMode
     Never,
 }
 
-/// <summary>
-/// The current pack of one mod. <see cref="Key"/> names it in the settings and starts with "&lt;source&gt;/", except the first site's.
-/// For a hidden mod it is the ID, never its address.
-/// </summary>
+/// <summary>The current pack of one mod. <see cref="Key"/> names it in the settings: "&lt;source&gt;/…", except the first site's. A hidden mod's is its ID, never its address.</summary>
 public sealed record Offer(string Source, string Key, string DownloadSlug, string DisplayName, string Author, string Version, long Size, string Sha256, bool Auto, string? Page)
 {
     /// <summary>Its picture on the site; a hidden mod never has one.</summary>
@@ -27,5 +24,5 @@ public abstract record MatchResult
     public sealed record None : MatchResult;
 }
 
-/// <summary>A choice the new version has no place for. A null option: nothing was ticked, and the group now always has one chosen.</summary>
+/// <summary>A choice the new version has no place for. Null option: nothing was ticked, and one must be now.</summary>
 public sealed record LostChoice(string Group, string? Option);

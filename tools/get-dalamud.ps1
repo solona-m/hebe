@@ -1,8 +1,5 @@
-# Downloads the one Dalamud that CI builds against, checks its SHA-256 and unpacks it. Runs under Windows PowerShell 5.1
-# and pwsh. A failure stops before anything is unpacked.
-#
-# To move to a newer Dalamud: take the commit of https://github.com/goatcorp/dalamud-distrib that last changed latest.zip,
-# and set both values below. The workflows then check that its API level is the one in Hebe/Hebe.csproj.
+# Downloads the one Dalamud that CI builds against, checks its SHA-256 and unpacks it.
+# For a newer one, take the commit of https://github.com/goatcorp/dalamud-distrib that last changed latest.zip, and set both values below.
 #
 #   & ./tools/get-dalamud.ps1 -Folder dalamud_dist
 param(

@@ -12,10 +12,7 @@ namespace Hebe.TestHarness;
 /// <summary>What the harness needs of the game and of Penumbra beyond what Hebe itself uses.</summary>
 internal sealed record HarnessGame(Func<bool> LoggedIn, Action<string> OpenMod, Action OpenSettings, Action<string> DeleteMod, Func<Task<byte[]>> Screenshot);
 
-/// <summary>
-/// Lets a test client on this computer press Hebe's buttons and read its state (docs/adr/0006). Only in builds made on a
-/// developer's computer, and only when its marker file exists. It never acts on a mod it didn't make.
-/// </summary>
+/// <summary>Lets a test client on this computer press Hebe's buttons and read its state (ADR 0006). Never acts on a mod it didn't make.</summary>
 internal sealed class Harness : IDisposable
 {
     public const string Marker = "test-harness.autostart", SessionFile = "test-harness.json";
@@ -40,7 +37,7 @@ internal sealed class Harness : IDisposable
         if (withSites) foreach (var id in new[] { "qa-one", "qa-two" }) qaSites.Add(new QaSite(id, f => qa?.Has(f) == true));
     }
 
-    /// <summary>Null unless this is a dev plugin and the marker exists. A marker that says "no-sites" leaves the QA sites out.</summary>
+    /// <summary>Null unless this is a dev plugin and the marker exists. "no-sites" in the marker leaves the QA sites out.</summary>
     public static Harness? Open(string folder, bool isDev, TimeSpan? gameLimit = null)
     {
         string marker = Path.Combine(folder, Marker);
@@ -75,7 +72,7 @@ internal sealed class Harness : IDisposable
             Log("Leftovers of an earlier session: " + JsonSerializer.Serialize(PutBack()));
     }
 
-    /// <summary>Before the updater goes. A QA mod in the middle of a swap is left to the next start, which finishes the swap first.</summary>
+    /// <summary>Before the updater goes. During a swap everything is left to the next start, which finishes the swap first.</summary>
     public void Dispose()
     {
         server?.Dispose();

@@ -6,10 +6,7 @@ using Hebe.Updates;
 
 namespace Hebe.TestHarness;
 
-/// <summary>
-/// The mods the harness made, and everything to put back afterwards. The ledger is written before a mod is, so that a crash leaves
-/// nothing unknown behind. Only what it names is ever deleted. Game thread only.
-/// </summary>
+/// <summary>The mods the harness made. Each is in the ledger before it exists, and only what the ledger names is ever deleted. Game thread only.</summary>
 /// <param name="delete">Penumbra's own delete.</param>
 internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Action<string> delete)
 {
@@ -66,7 +63,7 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
         if (!penumbra.Mods().ContainsKey(folder)) throw new Refused(502, "not-listed", "Penumbra didn't take the mod");
     }
 
-    /// <summary>Removes the QA mods and every trace of them in Penumbra and in Hebe's settings. What couldn't be removed is named, and stays in the ledger.</summary>
+    /// <summary>Removes the QA mods and every trace of them. What couldn't be removed is named and stays in the ledger.</summary>
     public (List<string> Removed, List<(string Folder, string Why)> Left) PutBack(SettingsStore store, IReadOnlyList<string> sites)
     {
         if (!File.Exists(file)) return ([], []);

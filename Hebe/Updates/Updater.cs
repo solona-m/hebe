@@ -10,9 +10,8 @@ public sealed record UpdaterEnvironment(Func<DateTime> Now, Func<Func<Task>, Tas
                                         Func<string, long> FreeSpace, Action<string> Log);
 
 /// <summary>
-/// Runs the steps in order: read the mods, read the sites' lists, decide, download one at a time (<see cref="PackPreparer"/>),
-/// and hand each finished pack to <see cref="ModSwap"/> at a safe moment. <see cref="Tick"/> runs on the game thread every frame; background work and
-/// clicks come back through a queue, so nothing here needs a lock.
+/// Reads the mods and the sites' lists, decides, downloads one at a time and hands each pack to <see cref="ModSwap"/> at a safe moment.
+/// <see cref="Tick"/> runs on the game thread; background work and clicks come back through a queue, so nothing needs a lock.
 /// </summary>
 public sealed partial class Updater : IDisposable
 {
@@ -500,7 +499,7 @@ public sealed partial class Updater : IDisposable
         viewsWanted = true;
     }
 
-    /// <param name="staged">Also what a stopped download left; otherwise only the old versions, so a long batch doesn't keep them all until its end.</param>
+    /// <param name="staged">Also what a stopped download left.</param>
     private void Clean(Workspace ws, OneAtATime which, bool staged) => Run(() =>
     {
         ws.Clean(staged);

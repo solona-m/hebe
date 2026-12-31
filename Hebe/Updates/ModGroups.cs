@@ -2,10 +2,10 @@ using System.Text.Json;
 
 namespace Hebe.Updates;
 
-/// <summary>An option group: what the player can choose. Only a "Single" group is one choice; every other type is a set of ticks.</summary>
+/// <summary>An option group. "Single" is one choice; every other type is a set of ticks.</summary>
 public sealed record ModGroup(string Name, bool IsSingle, IReadOnlyList<string> Options, IReadOnlyList<string> Defaults);
 
-/// <summary>Reads the groups of a mod. Penumbra rewrites older formats to 4 when it loads them, so an installed mod always has that one.</summary>
+/// <summary>The groups of an installed mod, which Penumbra always keeps in format 4.</summary>
 public static class ModGroups
 {
     /// <summary>Of a format 4 meta.json.</summary>
@@ -16,7 +16,7 @@ public static class ModGroups
             ? Read(groups.EnumerateArray()) : [];
     }
 
-    /// <summary>Of an unpacked pack that Penumbra hasn't loaded yet: before format 4, each group is a file of its own. Null when any can't be read.</summary>
+    /// <summary>The groups of an unpacked pack; before format 4 each is a file. Null when any can't be read.</summary>
     public static List<ModGroup>? OfPack(string folder)
     {
         try

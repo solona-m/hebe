@@ -3,7 +3,7 @@ using Hebe.Core;
 
 namespace Hebe.Settings;
 
-/// <summary>Owns hebe.json: loads it, and saves changes. A file that can't be opened or read is never replaced by an empty one. Game thread only.</summary>
+/// <summary>Loads and saves hebe.json. A file that can't be read is never replaced by an empty one. Game thread only.</summary>
 public sealed class SettingsStore
 {
     public static readonly TimeSpan LoadAgain = TimeSpan.FromSeconds(1), SaveAgain = TimeSpan.FromSeconds(10);
@@ -14,7 +14,7 @@ public sealed class SettingsStore
     private readonly Action<string> log;
     private DateTime next;
     private bool changed;
-    /// <summary>What must be copied before the file may be replaced, and where to: a damaged file, or one of another version.</summary>
+    /// <summary>A damaged file or one of another version, to be copied before it may be replaced.</summary>
     private (byte[] Content, string To, bool Replace)? keep;
 
     public SettingsStore(string file, IEnumerable<string> sources, Func<DateTime> now, Action<string> log)
@@ -37,10 +37,7 @@ public sealed class SettingsStore
         return r;
     }
 
-    /// <summary>
-    /// The mod's record, to be changed for this site. What was remembered for another one goes: only the player's choice, the wait
-    /// and the hash of the pack in the folder say something about every site.
-    /// </summary>
+    /// <summary>The mod's record, to be changed for this site. What was remembered for another site goes, except what holds for every site.</summary>
     public ModRecord Edit(string folder, string source)
     {
         var r = Edit(folder);

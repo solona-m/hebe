@@ -3,7 +3,7 @@ using System.Reflection.Emit;
 
 namespace Hebe.Tests.Support;
 
-/// <summary>What the compiled code of each of Hebe's classes uses: types, members and texts. Read from its IL, so a call inside a method counts too.</summary>
+/// <summary>The types, members and texts each of Hebe's classes uses, read from its IL.</summary>
 internal static class CodeUse
 {
     public sealed record Use(Type By, string Where, MemberInfo What);

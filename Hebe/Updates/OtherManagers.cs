@@ -5,11 +5,7 @@ using Hebe.Core;
 
 namespace Hebe.Updates;
 
-/// <summary>
-/// Mods that Heliosphere keeps are Heliosphere's: Hebe never updates, suggests or draws on them. Its marker file counts
-/// by itself, since many of its folders lack the "hs-" prefix. A folder that can't be read counts too. The one exception
-/// is a copy that certainly is by a site's own author (<see cref="OwnCopy"/>, docs/adr/0004).
-/// </summary>
+/// <summary>Which mods are Heliosphere's, and so left alone. The marker file is enough, and an unreadable folder counts. Exception: <see cref="OwnCopy"/> (ADR 0004).</summary>
 public sealed partial class OtherManagers(UpdateSources sources)
 {
     public const string HeliosphereFile = "heliosphere.json";
@@ -29,10 +25,7 @@ public sealed partial class OtherManagers(UpdateSources sources)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
 
-    /// <summary>
-    /// Null unless the marker, the mod's meta.json and its Website all say this is a site's own author's mod from Heliosphere. The
-    /// marker alone isn't enough: another author's mod can lie in a folder that still has one.
-    /// </summary>
+    /// <summary>Null unless marker, meta.json and website all say it is by a site's own author: a marker can lie in another author's mod.</summary>
     public HeliosphereCopy? OwnCopy(string folder)
     {
         if (ReadMarker(folder) is not { } bytes || PackMeta.OfFolder(folder) is not { } meta || !Website().IsMatch(meta.Website)) return null;

@@ -1,9 +1,6 @@
 namespace Hebe.Penumbra;
 
-/// <summary>
-/// Runs everything other plugins call into. Dalamud calls an event's subscribers in a plain loop, so an exception here
-/// would skip every plugin after Hebe: Heliosphere's line on a mod's page, for one. Logs at most once every 5 s.
-/// </summary>
+/// <summary>Runs everything other plugins call into: an exception here would skip every plugin after Hebe. Logs at most once every 5 s.</summary>
 public sealed class Guarded(Action<string, Exception> log, Func<DateTime> now)
 {
     private DateTime quietUntil;

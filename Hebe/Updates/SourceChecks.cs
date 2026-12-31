@@ -2,7 +2,7 @@ using Hebe.Core;
 
 namespace Hebe.Updates;
 
-/// <summary>When each site's list is read again, and how that went. Each site by itself: one that is down or slow holds up no other.</summary>
+/// <summary>When each site's list is read again, and how that went. A slow site holds up no other.</summary>
 public sealed class SourceChecks(UpdateSources sources, Func<DateTime> now)
 {
     public static readonly TimeSpan Every = TimeSpan.FromHours(4);

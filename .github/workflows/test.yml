@@ -1,9 +1,6 @@
 name: Test
 
-# The quick suite on every push and PR to test and main. Read-only and secret-free: it publishes nothing. It is also
-# the canary the agent's publish sequence waits on before pushing a tag (docs/adr/0001-releases-and-listing.md).
-# A push to test publishes nothing: the dl.solona.info worker serves README.md and Hebe/images/icon.png from
-# main, the release line.
+# The quick suite on every push and PR to test and main. Read-only, no secrets, publishes nothing.
 on:
   push:
     branches: [ test, main ]
@@ -23,10 +20,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # Nothing here pushes or fetches again, so the token isn't left in .git/config for later steps.
+          # Nothing here pushes, so the token isn't left in .git/config.
           persist-credentials: false
 
-      # One exact Dalamud, checked by its hash, so the same commit always builds against the same one.
+      # One exact Dalamud, checked by its hash.
       - name: Download Dalamud
         shell: pwsh
         run: |
@@ -54,7 +51,7 @@ jobs:
         shell: pwsh
         run: dotnet test Hebe.Tests/Hebe.Tests.csproj -c Release --filter "Speed!=Slow"
 
-      # check-package.ps1 refuses a dirty tree at tag time, so a build or test that leaves files behind fails here first.
+      # A release refuses a dirty tree, so a build or test that leaves files behind fails here first.
       - name: Release build
         shell: pwsh
         run: dotnet build Hebe/Hebe.csproj -c Release

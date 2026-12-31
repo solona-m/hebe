@@ -26,7 +26,7 @@ public enum Verdict
 /// <summary>Which waiting updates of the mod no longer count. Never one that is being put in place.</summary>
 public enum JobDrop { Nothing, Unasked, All }
 
-/// <param name="SourceModes">Each site's mode in effect: the player's choice, else the site's default.</param>
+/// <param name="SourceModes">The player's choice for each site, else its default.</param>
 /// <param name="Queued">An update of this mod is waiting or running.</param>
 public sealed record RuleInput(InstalledMod Mod, MatchResult Match, ModRecord? Record, HeliosphereRecord? Copy, IReadOnlyDictionary<string, UpdateMode> SourceModes, bool Queued, DateTime Now);
 

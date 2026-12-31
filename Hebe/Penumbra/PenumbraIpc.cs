@@ -3,11 +3,7 @@ using Dalamud.Plugin.Ipc;
 
 namespace Hebe.Penumbra;
 
-/// <summary>
-/// Penumbra over IPC, by label: names and types as in Penumbra.Api (MIT), without its package. The mod's name is always
-/// passed empty, because Penumbra falls back to a mod with that name when it doesn't know the folder. Making the
-/// subscribers never calls Penumbra, so it may be absent. Game thread only.
-/// </summary>
+/// <summary>Penumbra over IPC, by label. The mod's name is passed empty: Penumbra would fall back to a mod of that name. Game thread only.</summary>
 public sealed class PenumbraIpc : IPenumbra, IDisposable
 {
     public const int Breaking = 5, Features = 17;
@@ -45,9 +41,9 @@ public sealed class PenumbraIpc : IPenumbra, IDisposable
     public event Action<string>? ModDeleted;
     public event Action<string, string>? ModMoved;
 
-    /// <param name="drawMod">Draws below the enabled box of the mod with this folder.</param>
-    /// <param name="drawPicture">Draws between that mod's title and its tabs.</param>
-    /// <param name="drawSettings">Draws Hebe's section in Penumbra's settings.</param>
+    /// <param name="drawMod">Draws below the enabled box of this mod.</param>
+    /// <param name="drawPicture">Draws between its title and its tabs.</param>
+    /// <param name="drawSettings">Draws Hebe's section in the settings.</param>
     public PenumbraIpc(IDalamudPluginInterface pi, Guarded guard, Action<string> log, Action<string> drawMod, Action<string> drawPicture, Action drawSettings, Func<DateTime>? now = null)
     {
         this.now = now ?? (() => DateTime.UtcNow);

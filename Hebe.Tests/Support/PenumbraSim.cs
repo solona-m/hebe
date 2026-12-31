@@ -5,11 +5,7 @@ using Hebe.Updates;
 
 namespace Hebe.Tests.Support;
 
-/// <summary>
-/// Penumbra's mod list and settings as its source (1.7.2.1) has them, traps included: settings are a list of numbers by
-/// group position; Reload throws when a pack has fewer groups than a collection's list; Reload and Add return normally
-/// when a mod can't be loaded; dropping a mod stores its settings by group name, still with option positions.
-/// </summary>
+/// <summary>Penumbra 1.7.2.1's mod list and settings, traps included: options go by position, Reload throws when groups are gone, and a mod that can't load raises no error.</summary>
 internal sealed class PenumbraSim(string root) : IPenumbra
 {
     internal sealed class Own { public bool Enabled; public int Priority; public List<ulong> Bits = []; }

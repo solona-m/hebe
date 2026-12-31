@@ -36,14 +36,14 @@ public sealed class ModRecord
     internal bool SaysSomething => BaselineSha != null || BaselineKey != null || InstalledSha != null || ConfirmedKey != null || AuthorAccepted || Refused || TriedSha != null;
 }
 
-/// <summary>What Hebe remembers about a mod from Heliosphere, by its ID there: its folder names change with every version.</summary>
+/// <summary>A mod from Heliosphere, by its ID there: its folder names change with every version.</summary>
 public sealed class HeliosphereRecord
 {
     /// <summary>Hebe took it over once. If Heliosphere puts its copy back, only the player's click moves it again.</summary>
     public bool Moved { get; set; }
     /// <summary>The player's choice for the copy.</summary>
     public UpdateMode? Choice { get; set; }
-    /// <summary>Moves that didn't go through, by the hash of the copy's marker: two folders can hold the same mod in different versions.</summary>
+    /// <summary>Moves that didn't go through, by the hash of the copy's marker: two folders can hold one mod.</summary>
     public Dictionary<string, HeldMove> Held { get; set; } = [];
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }

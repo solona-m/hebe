@@ -1,8 +1,6 @@
 name: Testing Release
 
-# A testing build: a prerelease that is never "Latest", so the stable install link keeps resolving to the last
-# stable build. Tags are a sequence, testing-1, testing-2, ...; the dl.solona.info mirror serves only that shape.
-# Guards and conventions: docs/adr/0001-releases-and-listing.md (pinned by WorkflowTests).
+# A prerelease, never "Latest", from a tag testing-<n>. Guards: docs/adr/0001, pinned by WorkflowTests.
 on:
   push:
     tags:
@@ -22,11 +20,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # Nothing here pushes, so the token isn't left in .git/config for later steps; the repo is public, so the
-          # tag fetch below works without it.
+          # Nothing here pushes, so the token isn't left in .git/config. The repo is public, so fetching works without it.
           persist-credentials: false
 
-      # One exact Dalamud, checked by its hash, so the same commit always builds against the same one.
+      # One exact Dalamud, checked by its hash.
       - name: Download Dalamud
         shell: pwsh
         run: |
@@ -34,8 +31,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "DALAMUD_HOME=$env:GITHUB_WORKSPACE\dalamud_dist" | Out-File -Append $env:GITHUB_ENV
 
-      # The pinned Dalamud and DalamudApiLevel are raised by hand, in two files: a zip labelled with one API level but
-      # compiled against another must not ship.
+      # A zip compiled against another API level than it names must not ship.
       - name: Check the Dalamud API level
         shell: pwsh
         run: |
@@ -52,9 +48,7 @@ jobs:
         with:
           dotnet-version: '10.x'
 
-      # The changelog is the annotated tag's message. It goes to GITHUB_ENV so every later build (the test step
-      # rebuilds the plugin too) packs the same Changelog; the delimiter is random so no tag message can end the block.
-      # A lightweight testing tag builds without a changelog, and the package check expects exactly that.
+      # The changelog is the annotated tag's message; a lightweight tag has none. The random delimiter keeps it from ending the block.
       - name: Read the changelog
         shell: pwsh
         run: |
@@ -109,8 +103,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Without the token the release still exists and the plugins repo's nightly sync lists it, so a missing token
-      # warns; a rejected one (any non-2xx) fails the step.
+      # A missing token only warns, since the plugins repo's nightly sync finds the release; a rejected one fails.
       - name: Notify plugins repo
         shell: pwsh
         env:

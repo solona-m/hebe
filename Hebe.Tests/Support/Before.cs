@@ -32,11 +32,8 @@ internal static class Same
         Moved = r.Moved, Choice = Today(r.Choice), Held = r.Held.ToDictionary(h => h.Key, h => new HeldMove { Pack = h.Value.Pack, Missing = h.Value.Missing.Select(m => new LostChoice(m.Group, m.Option)).ToList() }),
     };
 
-    /// <summary>
-    /// Null when the decision has the same effects as the old rule: hash remembered, updates dropped, started and announced, what the
-    /// button does, the page and the picture. Otherwise what differs.
-    /// </summary>
-    /// <param name="queued">Null, or an update of the current pack that is waiting: asked for by the player, or not.</param>
+    /// <summary>Null when the decision has the same effects as the old rule, otherwise what differs.</summary>
+    /// <param name="queued">Null, or an update that is waiting: asked for by the player, or not.</param>
     public static string? Differs(Decision d, InstalledMod mod, Old.Feed feed, Func<Old.Configuration> config, Old.InstalledMod was, (bool Asked, bool Swapping)? queued, DateTime now)
     {
         Old.Rule Rule(Old.Configuration c)

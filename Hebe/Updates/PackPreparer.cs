@@ -3,7 +3,7 @@ using Hebe.Penumbra;
 
 namespace Hebe.Updates;
 
-/// <summary>A pack that is unpacked, checked and ready in .hebe.</summary>
+/// <summary>A pack that is unpacked and checked in .hebe.</summary>
 /// <param name="Groups">Read only for a copy from Heliosphere.</param>
 public sealed record PreparedPack(PackMeta Meta, IReadOnlyList<ModGroup> Groups);
 

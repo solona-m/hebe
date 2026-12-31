@@ -121,7 +121,7 @@ public class DecisionTests
             });
         }), 100_000);
 
-    /// <summary>The gate before a build may run on the player's own mods. A difference names folders, so its output stays private.</summary>
+    /// <summary>The gate before a build runs on the player's own mods. Its output names folders: keep it private.</summary>
     [RealLibraryFact] // [AC-sources-1] [AC-sources-6]
     [Trait("Speed", "Slow")]
     public void RealLibrary_SameAsBefore()

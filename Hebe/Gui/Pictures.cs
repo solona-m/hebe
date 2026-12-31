@@ -14,11 +14,7 @@ public enum PictureKind
 
 public readonly record struct PictureLook(PictureKind Kind, int Width = 0, int Height = 0, string? Path = null);
 
-/// <summary>
-/// The picture of the mod whose page is open. It is fetched once the page has been open for a moment, checked, and kept
-/// in Hebe's own folder, one file per mod and one folder per site. The public methods belong to the game thread and never wait; background work
-/// hands over one finished result, which counts only while its page is still open.
-/// </summary>
+/// <summary>The picture of the mod whose page is open: fetched after a moment, checked, kept as one file per mod and site. Public methods are for the game thread and never wait.</summary>
 public sealed partial class Pictures(UpdateSources sources, string folder, Func<DateTime> now, Func<Func<Task>, Task> background, Action<string> log) : IDisposable
 {
     public static readonly TimeSpan OpenFor = TimeSpan.FromSeconds(0.4), TryAgain = TimeSpan.FromMinutes(10);

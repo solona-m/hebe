@@ -9,8 +9,8 @@ public static class UpdateRules
     /// <summary>A pack that failed is tried once a day.</summary>
     private static readonly TimeSpan TryAgain = TimeSpan.FromHours(24);
 
-    /// <param name="baselineSha">The feed's hash when the mod was first seen or last installed; null on first sight.</param>
-    /// <param name="installedSha">The pack Hebe itself installed last. Its own version text may be lower than the feed's, so the hash decides.</param>
+    /// <param name="baselineSha">The feed's hash when the mod was first seen or last installed.</param>
+    /// <param name="installedSha">The pack Hebe installed last. Its version text may be lower than the feed's, so the hash decides.</param>
     public static bool IsNewer(string installedVersion, Offer offer, string? baselineSha, string? installedSha)
     {
         if (installedSha == offer.Sha256) return false;
@@ -23,21 +23,18 @@ public static class UpdateRules
         };
     }
 
-    /// <summary>
-    /// Whether a copy from Heliosphere may be replaced: never by something older. Both versions it states count, since
-    /// the marker's and meta.json's can differ. A version that can't be read is no permission.
-    /// </summary>
+    /// <summary>Whether a Heliosphere copy may be replaced: never by something older than either version it states, or when one can't be read.</summary>
     public static bool CanMove(InstalledMod mod, Offer offer) =>
         mod.Heliosphere is { } copy && VersionText.Compare(offer.Version, copy.Version) >= 0 && VersionText.Compare(offer.Version, mod.Version) >= 0;
 
-    /// <summary>The copy names someone else: it may be another person's version of the mod. A hidden entry has no author to compare.</summary>
+    /// <summary>The copy names someone else, so it may be their version. A hidden entry has no author to compare.</summary>
     public static bool AsksAuthor(string installedAuthor, Offer offer)
     {
         var mine = FeedText.Clean(installedAuthor);
         return mine.Length > 0 && offer.Author.Length > 0 && !string.Equals(mine, offer.Author, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>A copy's choice is kept by its ID; one made before Heliosphere took the folder over still counts until then.</summary>
+    /// <summary>A copy's choice is kept by its ID; one made for the folder before still counts until then.</summary>
     public static UpdateMode? ChoiceOf(ModRecord? record, HeliosphereRecord? copy) => copy?.Choice ?? record?.Choice;
 
     public static Decision Decide(RuleInput input)

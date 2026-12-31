@@ -14,7 +14,7 @@ public interface IUpdateSource : IDisposable
     bool Recognises(string? website);
     /// <summary>Reads the list again. A failure throws and leaves the last good list in use.</summary>
     Task Refresh(CancellationToken ct);
-    /// <summary>Found by the mod's link or the key the player confirmed; otherwise at most suggested. Never given a copy from Heliosphere.</summary>
+    /// <summary>Found by link or confirmed key, otherwise at most suggested. Never asked about a Heliosphere copy.</summary>
     MatchResult Match(InstalledMod mod, string? confirmedKey);
     /// <summary>Leaves the checked pack in <paramref name="file"/>, or throws and leaves nothing.</summary>
     Task Download(Offer offer, string file, IProgress<double>? progress, CancellationToken ct);

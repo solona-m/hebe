@@ -29,7 +29,7 @@ public class PictureTests
 
     private static Picture P(string slug = "iris", string version = "0123abcd") => Picture.Of("solona.art", slug, version, $"https://solona.art/img/{slug}/0-480.jpg?v={version}", 480, 270)!;
 
-    /// <summary>The real class with a pretend site, clock and folder. Each frame waits for the background work, unless a reply is held.</summary>
+    /// <summary>The real class with a pretend site, clock and folder.</summary>
     private sealed class World : IDisposable
     {
         public readonly TempFolder Temp = new();
@@ -68,7 +68,7 @@ public class PictureTests
             return look;
         }
 
-        /// <summary>The reply under way is held back by the test, so its task isn't waited for. Every other one is, however slow the disk.</summary>
+        /// <summary>The test holds this reply back, so it isn't waited for.</summary>
         public Task Hold(Task until) { held = !until.IsCompleted; return until; }
         private volatile bool held;
 

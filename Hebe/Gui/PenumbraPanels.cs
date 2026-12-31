@@ -7,11 +7,7 @@ using Hebe.Updates;
 
 namespace Hebe.Gui;
 
-/// <summary>
-/// What Hebe draws inside Penumbra: a picture, tagged while an update waits, and a line on a mod's page, and a section in the settings. It only shows finished views
-/// and queues clicks, so it never waits for a file, the network or Penumbra. Every scope closes itself, also after an
-/// error, and the "Hebe" ID keeps its buttons apart from other plugins'.
-/// </summary>
+/// <summary>What Hebe draws inside Penumbra. Only shows finished views and queues clicks, so it never waits.</summary>
 public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureProvider textures, Action<string> openPage, Action<string> openMod)
 {
     private static (string Text, UpdateMode? Mode)[] ModChoices(string site) =>

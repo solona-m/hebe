@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Hebe.Core;
 
-/// <summary>Versions as the feed's rule 6 wants them: dotted whole numbers, a missing part is 0, so 1.1 equals 1.1.0 (System.Version disagrees).</summary>
+/// <summary>Dotted whole numbers; a missing part is 0, so 1.1 equals 1.1.0, unlike System.Version.</summary>
 public static class VersionText
 {
     /// <summary>-1, 0 or 1; null when either side isn't dotted whole numbers.</summary>

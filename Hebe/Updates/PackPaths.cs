@@ -9,7 +9,7 @@ public static partial class PackPaths
     [GeneratedRegex(@"^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\..*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Device();
 
-    /// <summary>Whether this is the plain name of a folder in root, by Windows' own reading: "..", "x\\y", "C:x" and "x." are not.</summary>
+    /// <summary>Whether this is the plain name of a folder in root, as Windows reads it.</summary>
     public static bool IsFolderIn(string root, string name) =>
         name.Length > 0 && !name.Equals(Workspace.FolderName, StringComparison.OrdinalIgnoreCase) && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
         && Path.GetFullPath(Path.Combine(root, name)) == Path.Combine(Path.GetFullPath(root), name);

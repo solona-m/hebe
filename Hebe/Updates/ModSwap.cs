@@ -20,26 +20,23 @@ public abstract record SwapStart
     public sealed record ScanFirst : SwapStart;
     /// <summary>Something wrote into the folder a moment ago, maybe Heliosphere.</summary>
     public sealed record NotQuiet(DateTime Until) : SwapStart;
-    /// <summary>The pack lacks options the player uses and wasn't told of. <paramref name="Missing"/> has them all, by exact name.</summary>
+    /// <summary>The pack lacks options the player uses and wasn't told of.</summary>
     public sealed record LosesChoice(IReadOnlyList<LostChoice> Missing) : SwapStart;
 }
 
-/// <summary>When anything in a mod's folder was last written. Reading through a large mod takes long, so it is done before the swap, off the game thread.</summary>
+/// <summary>When anything in a mod's folder was last written. Slow for a large mod, so done off the game thread.</summary>
 /// <param name="At">When the scan ended.</param>
 public readonly record struct FolderScan(DateTime LastWritten, DateTime At)
 {
     public static FolderScan Of(string folder, Func<DateTime> now) => new(Workspace.LastWritten(folder, now()), now());
 }
 
-/// <summary>Taking a mod over from Heliosphere: the copy as it was scanned, the new pack's groups, and the losses the player agreed to.</summary>
+/// <summary>Taking a mod over from Heliosphere: the copy as scanned, the pack's groups, and the losses the player agreed to.</summary>
 public sealed record Move(HeliosphereCopy Copy, IReadOnlyList<ModGroup> Groups, IReadOnlyList<LostChoice> Agreed);
 
 /// <summary>
-/// Puts a new version in a mod's place: the whole folder is renamed away and the new one renamed in, and between the two
-/// Penumbra drops the mod, then adds it. A plain reload isn't used because Penumbra throws when a pack has fewer groups
-/// than before, which leaves the mod enabled but without effect (docs/adr/0002). Undoing a swap and recovering after a
-/// crash go through the same routine. The journal, written before anything moves, has the last word on settings.
-/// Game thread only; <see cref="Tick"/> every frame.
+/// Puts a new version in a mod's place by renaming whole folders, and undoes or recovers the same way (ADR 0002). The journal is written
+/// before anything moves. Game thread only; <see cref="Tick"/> every frame.
 /// </summary>
 /// <param name="step">For tests: called between steps, where a crash is imitated.</param>
 public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJournal journal, Func<DateTime> now, Action<string> log, Action<TimeSpan>? sleep = null, Action<string>? step = null)
@@ -151,8 +148,7 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
             return new SwapStart.InUse();
         }
         step?.Invoke("old set aside");
-        // Heliosphere took the mod over, or updated it, in the last moment. This scan can't wait for the background: until the new
-        // folder is in, Penumbra reads files that aren't there
+        // Heliosphere may have changed it in the last moment. Not in the background: until the new folder is in, Penumbra lists missing files
         bool taken = move == null ? OtherManagers.HasMarker(workspace.Old(folder)) : managers.OwnCopy(workspace.Old(folder)) != move.Copy;
         var quietAt = mustBeQuiet && !taken ? Workspace.LastWritten(workspace.Old(folder), now()) + Quiet : default;
         if (taken || quietAt > now())
@@ -180,10 +176,7 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
         return new SwapStart.Started();
     }
 
-    /// <summary>
-    /// After a start: finishes or undoes what the journal and .hebe say was going on. The folders are put right even
-    /// without Penumbra. False when it can't be told yet, because Penumbra, the drive or the journal isn't ready.
-    /// </summary>
+    /// <summary>After a start: finishes or undoes what the journal and .hebe say was going on. False when it can't be told yet.</summary>
     public bool Recover()
     {
         var (state, r) = journal.Load();
@@ -283,9 +276,8 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
     }
 
     /// <summary>
-    /// Whether the folder in the mod's place is Heliosphere's. The marker itself, not "can't be read": this decides what
-    /// is thrown away. A mod being moved has a marker of its own, which counts only while its folder can't be anything
-    /// but the old one: not swapped, and nothing set aside. Otherwise even the same marker means Heliosphere put its copy back.
+    /// Whether Heliosphere's own copy is in the mod's place. Decides what is thrown away, so the marker must be read. The marker of a mod
+    /// being moved doesn't count while the folder can only be the old one.
     /// </summary>
     private bool Theirs(string target) =>
         HasMarkerFile(target) && !(Swap.Record is { Stage: SwapStage.Swapping, MarkerSha: { } own } && !Directory.Exists(Swap.Space.Old(Swap.Record.Folder)) && OtherManagers.MarkerSha(target) == own);
@@ -390,10 +382,7 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
         Restore();
     }
 
-    /// <summary>
-    /// At most 2 ms a frame, and at least one write. When a file or Penumbra didn't answer, only the collections that
-    /// failed are gone through again, so choices the player makes meanwhile in the others stay.
-    /// </summary>
+    /// <summary>At most 2 ms a frame. After a failure only the collections that failed are done again, so the player's changes in others stay.</summary>
     private void Restore()
     {
         if (!penumbra.Usable) { Swap.Phase = Phase.WaitingForPenumbra; return; }
@@ -464,10 +453,7 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
     /// <summary>Penumbra shows "/" in a mod's name as "\"; as it is, it would make a list folder.</summary>
     private static string Shown(string name) => name.Trim().Replace('/', '\\');
 
-    /// <summary>
-    /// Whether the list shows just the mod's name, also with the " (2)" of a second copy. Compared here because
-    /// Penumbra's own flag for it means the opposite of its name.
-    /// </summary>
+    /// <summary>Whether the list shows just the mod's name, or that with " (2)". Penumbra's own flag means the opposite of its name.</summary>
     internal static bool IsDefaultName(string place, string name)
     {
         string shown = place[(place.LastIndexOf('/') + 1)..], plain = Shown(name);

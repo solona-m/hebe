@@ -3,7 +3,7 @@ using Hebe.Core;
 
 namespace Hebe.Updates;
 
-/// <summary>Reads the mods' meta.json files, off the game thread, and again only when a file changed. Of Heliosphere's mods only those by a site's own author get in, as copies.</summary>
+/// <summary>Reads the mods' meta.json files, off the game thread, and again only when one changed.</summary>
 public sealed class InstalledMods(UpdateSources sources)
 {
     private readonly OtherManagers managers = new(sources);

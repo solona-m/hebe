@@ -4,10 +4,8 @@ namespace Hebe.Penumbra;
 public sealed record ModSettings(bool Enabled, int Priority, Dictionary<string, List<string>> Options);
 
 /// <summary>
-/// What Hebe asks of Penumbra. Folder names are Penumbra's exact ones: it stores settings under them, capitals
-/// included. Every call may throw, and "true" from <see cref="Reload"/> and <see cref="Add"/> only means they returned:
-/// Penumbra reports success for a mod it couldn't load, so read <see cref="Mods"/> afterwards. Game thread only,
-/// except <see cref="Supports"/>, which only looks names up in a fixed set.
+/// What Hebe asks of Penumbra, by exact folder name. Every call may throw. Penumbra reports success for a mod it couldn't load, so read
+/// <see cref="Mods"/> after <see cref="Reload"/> or <see cref="Add"/>. Game thread only, except <see cref="Supports"/>.
 /// </summary>
 public interface IPenumbra
 {

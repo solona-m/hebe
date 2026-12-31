@@ -24,10 +24,7 @@ internal sealed class Refused(int status, string code, string message) : Excepti
     public Response Response { get; } = Response.Error(status, code, message);
 }
 
-/// <summary>
-/// A small HTTP server for the test harness (docs/adr/0006): this computer only, one request per connection, with the session's
-/// token. A bad client never stops it.
-/// </summary>
+/// <summary>A small HTTP server (ADR 0006): this computer only, with the session's token, one request per connection.</summary>
 internal sealed class HarnessServer(Func<Request, Task<Response>> handle, string token, TimeSpan? readLimit = null) : IDisposable
 {
     public const int MaxHead = 16 * 1024, MaxBody = 64 * 1024, MaxConnections = 4;
@@ -165,7 +162,7 @@ internal sealed class HarnessServer(Func<Request, Task<Response>> handle, string
     }
 }
 
-/// <summary>Runs work on the game thread. Work that hasn't begun within the limit never runs, so a refused request changes nothing later.</summary>
+/// <summary>Runs work on the game thread. Work that hasn't begun within the limit never runs.</summary>
 internal sealed class GameThread(TimeSpan? limit = null)
 {
     private readonly TimeSpan limit = limit ?? TimeSpan.FromSeconds(5);
