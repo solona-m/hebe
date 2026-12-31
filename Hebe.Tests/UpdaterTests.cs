@@ -595,7 +595,51 @@ public partial class UpdaterTests
         Assert.Equal(0, s.Downloads);
     }
 
-    [Fact] // [AC-hebe-previews-6]
+    [Fact] // [AC-update-ribbon-1] [AC-update-ribbon-2] [AC-update-ribbon-7] [EDGE-update-ribbon-5]
+    public void UpdateWaiting_NotifyOnly_UntilUpdated()
+    {
+        using var s = new Site().Publish("iris", V2()).Picture("iris", "0123abcd").Install(V1());
+        s.Config.SourceModes["solona.art"] = UpdateMode.NotifyOnly;
+        s.Begin().Run();
+        Assert.True(s.View()!.UpdateWaiting);
+        s.Updater.Choose(Iris, UpdateMode.Never);
+        s.Run(1);
+        Assert.False(s.View()!.UpdateWaiting);
+        s.Updater.Choose(Iris, null);
+        s.Run(1);
+        Assert.True(s.View()!.UpdateWaiting);
+        Assert.Equal(["available Iris"], s.Notices.Said);   // the tag adds no notification
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+        Assert.False(s.View()!.UpdateWaiting);
+    }
+
+    [Fact] // [AC-update-ribbon-1] [AC-update-ribbon-2] [EDGE-update-ribbon-2]
+    public void UpdateWaiting_Automatic_WhileHeldUp()
+    {
+        using var s = new Site { NotNow = "in combat" }.Publish("iris", V2()).Install(V1()).Begin().Run();
+        Assert.True(s.View()!.UpdateWaiting);
+        s.NotNow = null;
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+        Assert.False(s.View()!.UpdateWaiting);
+    }
+
+    [Fact] // [EDGE-update-ribbon-6]
+    public void UpdateWaiting_ByName_OnlyAfterYes()
+    {
+        using var s = new Site().Publish("iris", V2()).Picture("iris", "0123abcd").Install(V1(site: ""));
+        s.Config.SourceModes["solona.art"] = UpdateMode.NotifyOnly;
+        s.Begin().Run();
+        Assert.NotNull(s.Updater.PictureOf(Iris));
+        Assert.False(s.View()!.UpdateWaiting);
+        s.Updater.Confirm(Iris, s.View()!.Suggestions[0].Key);
+        s.Run(1);
+        Assert.True(s.View()!.UpdateWaiting);
+    }
+
+    [Fact] // [AC-hebe-previews-6] [AC-update-ribbon-5]
     public void PicturesOff_NothingOnThePage_NothingAsked()
     {
         using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1()).Begin().Run();

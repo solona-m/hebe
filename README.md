@@ -15,7 +15,8 @@ Hebe has no window. It shows itself inside Penumbra: a picture and a line on eac
 - Finds the mods you already have from solona.art. It never installs a mod you don't have.
 - Checks for new versions when you log in and every 4 hours, and updates them by itself. One notification tells you what changed.
 - Keeps your options, priorities and on/off state in every collection, by name, and the mod's place in your list.
-- Shows each mod's picture from solona.art above its tabs, NSFW mods included. To hide them all, turn off
+- Shows each mod's picture from solona.art above its tabs, NSFW mods included. While an update is waiting, the picture
+  says **Update available** in its corner, unless you set the mod to **Never**. To hide all the pictures, turn off
   **Show pictures from solona.art** in Penumbra's Settings, under Hebe.
 - Waits while you are in combat, a duty, a cutscene, a loading screen or group pose.
 
