@@ -65,11 +65,19 @@ public class PictureTests
             return look;
         }
 
-        /// <summary>A task that doesn't end is waited for once only.</summary>
+        /// <summary>The reply under way is held back by the test, so its task isn't waited for. Every other one is, however slow the disk.</summary>
+        public Task Hold(Task until) { held = !until.IsCompleted; return until; }
+        private volatile bool held;
+
         private void Settle()
         {
             foreach (var t in Work.Where(t => !t.IsCompleted && !stuck.Contains(t)).ToList())
-                if (!t.Wait(Http.Before != null ? 200 : 5000)) stuck.Add(t);
+            {
+                Assert.True(SpinWait.SpinUntil(() => t.IsCompleted || held, 30_000), "the background work didn't end");
+                if (t.IsCompleted) continue;
+                stuck.Add(t);
+                held = false;
+            }
         }
 
         public void Close() => Now = Now.AddSeconds(5);
@@ -239,7 +247,7 @@ public class PictureTests
         {
             if (!r.RequestUri!.AbsolutePath.Contains("/iris/")) return Task.CompletedTask;
             first = ct;
-            return obeysCancel ? hold.Task.WaitAsync(ct) : hold.Task;
+            return w.Hold(obeysCancel ? hold.Task.WaitAsync(ct) : hold.Task);
         };
         Assert.Equal(PictureKind.Space, w.Open(P()).Kind);
         w.Answer = r => FakeHttp.Bytes(r.RequestUri!.AbsolutePath.Contains("/iris/") ? Jpeg(100, 100) : Jpeg(200, 200));
@@ -275,7 +283,7 @@ public class PictureTests
     {
         using var w = new World { Answer = _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) };
         var hold = new TaskCompletionSource();
-        w.Http.Before = (_, _) => hold.Task;
+        w.Http.Before = (_, _) => w.Hold(hold.Task);
         w.Open(P(), 0.5);
         hold.SetResult();
         Assert.True(Task.WaitAll([.. w.Work], 5000));
@@ -294,7 +302,7 @@ public class PictureTests
     {
         using var w = new World { Answer = _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) };
         var hold = new TaskCompletionSource();
-        w.Http.Before = (_, _) => hold.Task;
+        w.Http.Before = (_, _) => w.Hold(hold.Task);
         w.Open(P(), 0.5);
         hold.SetResult();
         Assert.True(Task.WaitAll([.. w.Work], 5000));
@@ -374,7 +382,7 @@ public class PictureTests
     {
         using var w = new World();
         CancellationToken seen = default;
-        w.Http.Before = (_, ct) => { seen = ct; return Task.Delay(Timeout.Infinite, ct); };
+        w.Http.Before = (_, ct) => { seen = ct; return w.Hold(Task.Delay(Timeout.Infinite, ct)); };
         w.Open(P());
         w.Pictures.Dispose();
         Assert.True(seen.IsCancellationRequested);
