@@ -77,7 +77,8 @@ public class ModViewTests
         Assert.Null(PictureOf("", author: "Someone"));
         Assert.Null(PictureOf("", author: ""));
         Assert.Null(PictureOf("", name: "Twin - by Solona"));   // two mods share it
-        Assert.Null(PictureOf("https://example.com/"  , name: "Other"));
+        Assert.Equal("iris", PictureOf("https://example.com/"));   // an older copy that names another page
+        Assert.Null(PictureOf("https://example.com/", name: "Other"));
     }
 
     [Fact] // [AC-hebe-core-8]

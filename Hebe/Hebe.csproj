@@ -21,7 +21,7 @@
     <Name>Hebe</Name>
     <Author>Solona</Author>
     <Punchline>Keeps your solona.art mods up to date</Punchline>
-    <Description>Finds the mods from solona.art you already have in Penumbra and updates them for you, keeping your options in every collection. Everything shows inside Penumbra: a line on the mod's page and a section in Penumbra's Settings.&#xA;&#xA;An update replaces the mod's whole folder, so changes you made to its files are lost. Mods managed by Heliosphere are left alone.&#xA;&#xA;Requires Penumbra.</Description>
+    <Description>Finds the mods from solona.art you already have in Penumbra and updates them for you, keeping your options in every collection. Everything shows inside Penumbra: a picture and a line on the mod's page and a section in Penumbra's Settings.&#xA;&#xA;An update replaces the mod's whole folder, so changes you made to its files are lost. Mods managed by Heliosphere are left alone.&#xA;&#xA;Requires Penumbra.</Description>
     <ApplicableVersion>any</ApplicableVersion>
     <DalamudApiLevel>15</DalamudApiLevel>
     <Tags>penumbra;mods;update;solona</Tags>
