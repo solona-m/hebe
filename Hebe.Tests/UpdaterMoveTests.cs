@@ -586,6 +586,21 @@ public partial class UpdaterTests
         Assert.Equal((Before, 0), (s.View(Hs)!.Text, s.Downloads));
     }
 
+    [Fact] // [AC-helio-redirect-7]
+    public void MoveFinishedAfterARestart_NamedByItsPack()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(Copy(), Hs).Begin();
+        string journal = s.Temp[@"config\journal.json"];
+        for (int i = 0; i < 200 && HasMarker(s); i++) s.Run(0.25);
+        var written = File.ReadAllBytes(journal);
+        s.Updater.Dispose();
+        s.Notices.Said.Clear();
+        File.WriteAllBytes(journal, written);
+        (s.Sim, s.Config) = (s.Sim.Restart(), Configuration.Load(s.ConfigFile, ["solona.art"], _ => { }));
+        s.Begin().Run();
+        Assert.Equal(["moved Iris - by Solona"], s.Notices.Said);
+    }
+
     [Fact] // [EDGE-helio-redirect-29]
     public void AskBeforeMove_ButtonOnly()
     {
