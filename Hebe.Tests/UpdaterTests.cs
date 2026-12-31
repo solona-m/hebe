@@ -227,6 +227,54 @@ public partial class UpdaterTests
         Assert.Equal("1.0.0", s.VersionOf());
     }
 
+    [Theory]
+    [InlineData("ModRoot")]
+    [InlineData("Mods")]
+    public void PenumbraThatFailsEveryFrame_IsLoggedNowAndThen(string call)
+    {
+        using var s = new Site().Publish("iris", V1()).Install(V1()).Begin();
+        s.Sim.Throws.Add(call);
+        s.Run(120);
+        Assert.InRange(s.Log.Count, 1, 6);   // 480 frames; the updater and the swap each say it once a minute
+        s.Sim.Throws.Clear();
+        s.Run();
+        Assert.Contains("up to date", s.View()!.Text);
+    }
+
+    [Fact]
+    public void NothingNew_NothingWritten()
+    {
+        using var s = new Site().Publish("iris", V1()).Install(V1()).Begin().Run();
+        File.Delete(s.ConfigFile);   // any save would bring it back
+        for (int i = 0; i < 12; i++) { s.Later(TimeSpan.FromHours(4)); s.Updater.ModAdded(Iris); s.Run(); }
+        Assert.False(File.Exists(s.ConfigFile));
+        Assert.False(Directory.Exists(Path.Combine(s.Mods, ".hebe")));
+        Assert.Equal(0, s.Downloads);
+        Assert.Empty(s.Log);
+    }
+
+    [Fact]
+    public void UpdateThatKeepsFailing_IsDownloadedAFewTimesADay()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1());
+        s.DuringDownload = () => s.Sim.Throws.Add("Add");   // Penumbra stops answering just when the new version goes in
+        s.Begin();
+        for (int i = 0; i < 19; i++)
+        {
+            s.Run(2);
+            s.Sim.Throws.Clear();
+            s.Run(60);
+            s.Now += TimeSpan.FromHours(4);
+        }
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.Equal("Penumbra", s.View()!.Text.Split(' ').FirstOrDefault(w => w == "Penumbra"));
+        Assert.InRange(s.Downloads, 3, 5);   // twice, then once a day
+        s.DuringDownload = null;
+        s.Updater.Update(Iris);
+        s.Run(60);
+        Assert.Equal("2.0.0", s.VersionOf());   // the button doesn't wait
+    }
+
     [Fact] // [EDGE-sources-6]
     public void SwapBegunByAnOlderHebe_IsSolonaArts()
     {

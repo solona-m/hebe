@@ -36,6 +36,8 @@ public sealed partial class Updater : IDisposable
     private readonly List<UpdateJob> jobs = [];
     private readonly Dictionary<string, UpdateProblem> problems = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> notBefore = new(StringComparer.Ordinal);
+    /// <summary>Packs that couldn't be put in place for a passing reason, by folder and hash.</summary>
+    private readonly HashSet<(string, string)> failedBefore = [];
     private readonly HashSet<(string, string, string)> announced = [];
     private readonly List<(string, string)> updated = [];
     private readonly List<(string Site, string Folder, string Name)> moved = [];
@@ -50,7 +52,7 @@ public sealed partial class Updater : IDisposable
 
     public Updater(IPenumbra penumbra, UpdateSources sources, SettingsStore store, ModSwap swap, INotices notices, UpdaterEnvironment env)
     {
-        (this.penumbra, this.sources, this.store, this.swap, this.notices, this.env) = (penumbra, sources, store, swap, notices, env);
+        (this.penumbra, this.sources, this.store, this.swap, this.notices, this.env) = (penumbra, sources, store, swap, notices, env = env with { Log = new QuietLog(env.Log, env.Now).Log });
         reader = new InstalledMods(sources);
         checks = new SourceChecks(sources, env.Now);
         preparer = new PackPreparer(sources, penumbra, env.FreeSpace, env.Log);
@@ -371,6 +373,8 @@ public sealed partial class Updater : IDisposable
             var r = store.Edit(folder, job.Offer.Source);
             (r.TriedSha, r.TriedAt) = (job.Offer.Sha256, env.Now());
         }
+        // a pack that was downloaded in vain twice isn't downloaded at every check
+        else if (problem is UpdateProblem.Disk or UpdateProblem.FolderInUse or UpdateProblem.PenumbraSilent && !failedBefore.Add((folder, job.Offer.Sha256))) notBefore[folder] = env.Now() + Day;
         else notBefore[folder] = checks.NextOf(job.Offer.Source);
         Remove(job);
     }
@@ -459,6 +463,7 @@ public sealed partial class Updater : IDisposable
         }
         store.SaveNow();
         problems.Remove(folder);
+        failedBefore.Remove((folder, sha));
         // after a restart neither the job nor the mods are known yet; a moved mod isn't shown by its "[HS] …" name
         string name = done.HeliosphereId != null && job != null ? ModViews.Shown(job.Offer, job.Mod)
             : done.HeliosphereId == null && mods.ContainsKey(folder) ? ModViews.NameOf(mods, folder)

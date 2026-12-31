@@ -80,6 +80,7 @@ public sealed class ModSwap(IPenumbra penumbra, OtherManagers managers, SwapJour
     private static readonly TimeSpan ScanLasts = TimeSpan.FromSeconds(5);
 
     private readonly Action<TimeSpan> sleep = sleep ?? Thread.Sleep;
+    private readonly Action<string> log = new QuietLog(log, now).Log;
     private readonly Queue<SwapRecord> leftovers = new();
     private Running? current;
     /// <summary>Penumbra failed to answer since this was last cleared.</summary>
