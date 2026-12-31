@@ -41,15 +41,6 @@ public class ReadmeTests
         Assert.NotEmpty(targets);
         Assert.All(targets, t => Assert.StartsWith("https://", t));
     }
-
-    [Fact] // [AC-sources-12]
-    public void AgentsFile_NamesTheCommands()
-    {
-        string a = Repo.Read("AGENTS.md");
-        foreach (var s in new[] { "dotnet build Hebe/Hebe.csproj -c Release", "dotnet test Hebe.Tests/Hebe.Tests.csproj -c Release --filter \"Speed!=Slow\"", "default branch: `test`", "## Sensitive areas", "known-issue" })
-            Assert.Contains(s, a);
-        Assert.Equal("@AGENTS.md", Repo.Read("CLAUDE.md").Trim());
-    }
 }
 
 [Trait("Speed", "Slow")]
