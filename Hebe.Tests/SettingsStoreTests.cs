@@ -93,11 +93,20 @@ public class SettingsStoreTests
             if (File.Exists(beside)) tries++;
             w.Now += TimeSpan.FromSeconds(1);
         }
-        Assert.InRange(tries, 15, 20);
+        Assert.InRange(tries, 60, 70);
+        Assert.False(s.SaveNow());   // the next try is a minute away
         Directory.Delete(w.File);
-        w.Now += SettingsStore.SaveSeldom;
+        Assert.True(s.SaveNow());
+        s.Edit("b").Choice = UpdateMode.Never;
+        s.Tick();   // the wait is over at once
+        Assert.Equal(UpdateMode.Never, w.OnDisk().Mods["b"].Choice);
+        Directory.CreateDirectory(beside);
+        s.Edit("c").Choice = UpdateMode.Never;
         s.Tick();
-        Assert.Equal(UpdateMode.Never, w.OnDisk().Mods["a"].Choice);
+        Directory.Delete(beside);
+        w.Now += SettingsStore.SaveAgain;
+        s.Tick();
+        Assert.Equal(UpdateMode.Never, w.OnDisk().Mods["c"].Choice);
     }
 
     [Fact] // [AC-sources-8]

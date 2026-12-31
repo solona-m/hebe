@@ -6,7 +6,7 @@ namespace Hebe.Settings;
 /// <summary>Loads and saves hebe.json. A file that can't be read is never replaced by an empty one. Game thread only.</summary>
 public sealed class SettingsStore
 {
-    public static readonly TimeSpan LoadAgain = TimeSpan.FromSeconds(1), SaveAgain = TimeSpan.FromSeconds(10), SaveSeldom = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan LoadAgain = TimeSpan.FromSeconds(1), SaveAgain = TimeSpan.FromSeconds(10), SaveSeldom = TimeSpan.FromMinutes(1);
     private const int SoonTries = 6;
 
     private readonly string file;
@@ -69,7 +69,7 @@ public sealed class SettingsStore
             next = now() + (++failed > SoonTries ? SaveSeldom : SaveAgain);   // each try writes the whole file
             return false;
         }
-        (changed, failed) = (false, 0);
+        (changed, failed, next) = (false, 0, default);
         return true;
     }
 
