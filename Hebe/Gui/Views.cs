@@ -18,6 +18,8 @@ public sealed record ModView(string Folder, string Name, string Text)
     /// <summary>Whether the page offers a choice for this mod, and what it is now.</summary>
     public bool HasChoice { get; init; }
     public UpdateMode? Choice { get; init; }
+    /// <summary>There is an update to install, and the player hasn't said never: the picture says so.</summary>
+    public bool UpdateWaiting { get; init; }
     public bool NeedsAnswer => AsksAuthor || Suggestions.Count > 0;
 }
 

@@ -11,7 +11,7 @@ The feed and the rules for reading it are solona.art's contract (`updates.json`,
 | `Updates/ModSwap`, `SwapJournal`, `Workspace` | Puts it in place, undoes it, recovers after a crash (ADR 0002). |
 | `Updates/SettingsCarry`, `ModGroups` | Options by group and option name: what is carried over, and what would be lost. |
 | `Updates/Updater` | The order of the steps, one download at a time. |
-| `Gui/Pictures`, `PictureFit`, `Sources/Picture`, `JpegSize` | The picture on a mod's page: fetched when it is opened, checked, kept in Hebe's folder (ADR 0003). |
+| `Gui/Pictures`, `PictureFit`, `Sources/Picture`, `JpegSize` | The picture on a mod's page: fetched when it is opened, checked, kept in Hebe's folder (ADR 0003). `ModViews` decides when it says "Update available". |
 | `Penumbra/`, `Gui/` | Penumbra's calls, all callbacks guarded, and what is drawn in its window. |
 
 ## Checks in the game
@@ -48,3 +48,11 @@ button ships.
 18. A moved mod shows on the character with its options in two collections, at its old place in the list.
 19. Another author's Heliosphere mod shows no Hebe line or picture.
 20. A mod whose option in use is missing names it on its page and stays until the button is pressed.
+
+### "Update available" on the picture
+
+21. On Notify only, an outdated mod's picture says "Update available" in the top right corner, easy to read on a light and a dark
+    picture. Clicking it does nothing. After Update it goes.
+22. With and without it, the picture and the tabs sit in the same place. Narrow the window slowly: it stays inside the picture or goes,
+    and nothing flickers. Try a larger font or UI scale.
+23. A picture opened for the first time gets it together with the picture, not before. A mod set to Never has none.

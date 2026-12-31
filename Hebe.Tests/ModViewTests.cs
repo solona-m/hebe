@@ -56,7 +56,41 @@ public class ModViewTests
         Assert.Equal(UpdateMode.Never, View(record: new() { Choice = UpdateMode.Never })!.Choice);
     }
 
-    [Fact] // [AC-helio-redirect-5] [AC-helio-redirect-6] [AC-helio-redirect-11]
+    [Fact] // [AC-update-ribbon-1] [AC-update-ribbon-2] [AC-update-ribbon-3] [EDGE-update-ribbon-1] [EDGE-update-ribbon-2] [EDGE-update-ribbon-3] [EDGE-update-ribbon-4] [EDGE-update-ribbon-5] [EDGE-update-ribbon-6] [EDGE-update-ribbon-7] [EDGE-update-ribbon-8]
+    public void UpdateWaiting_PerState()
+    {
+        void Shows(ModView? v) => Assert.True(v!.UpdateWaiting, v.Text);
+        void Not(ModView? v) => Assert.False(v!.UpdateWaiting, v.Text);
+        ModRecord Chose(UpdateMode? mode) => new() { Choice = mode };
+        Shows(View(newer: true));
+        Shows(View(version: "2.0.0", newer: true));   // the same version, its file changed
+        foreach (var job in new JobProgress[] { new("waiting for its turn", false, false), new("downloading 40%", false, false), new("waiting: in combat", true, false), new("Close that window.", false, true) })
+        {
+            Shows(View(newer: true, job: job));
+            Not(View(version: "2.0.0", job: job));   // a reinstall is no update
+            Not(View(newer: true, job: job, record: Chose(UpdateMode.Never)));
+        }
+        Shows(View(newer: true, problem: UpdateProblem.Network));
+        Shows(View(newer: true, tried: true, problem: UpdateProblem.BadPack));
+        Shows(View(newer: true, tried: true));
+        Not(View(version: "2.0.0"));
+        Not(View(version: "2.0.0", problem: UpdateProblem.Network));   // a reinstall that failed
+
+        Shows(View(newer: true, record: Chose(UpdateMode.Automatic)));
+        Shows(View(newer: true, record: Chose(UpdateMode.NotifyOnly)));
+        var never = View(newer: true, record: Chose(UpdateMode.Never));
+        Not(never);
+        Assert.True(never!.CanUpdate);
+
+        Not(View(site: "", newer: true));
+        Shows(View(site: "", newer: true, record: new() { ConfirmedKey = "iris" }));
+        Not(View(author: "Someone", newer: true));
+        Shows(View(author: "Someone", newer: true, record: new() { AuthorAccepted = true }));
+        Not(View(newer: true, record: new() { Refused = true }));
+        Not(View(site: "https://solona.art/mods/bundle/", newer: true));
+    }
+
+    [Fact] // [AC-helio-redirect-5] [AC-helio-redirect-6] [AC-helio-redirect-11] [AC-update-ribbon-3] [EDGE-update-ribbon-8]
     public void Copy_PerState()
     {
         var mod = new InstalledMod("hs-iris", "[HS] Iris (Default)", "Solona", "1.0.0", "https://heliosphere.app/mod/abcd") { Heliosphere = new("id", "Iris", "1.0.0", "sha") };
@@ -67,7 +101,7 @@ public class ModViewTests
             Assert.Equal(text, v!.Text);
             Assert.Equal(button, v.CanMove);
             Assert.True(v.HasChoice);
-            Assert.False(v.CanUpdate || v.CanReinstall || v.NeedsAnswer);
+            Assert.False(v.CanUpdate || v.CanReinstall || v.NeedsAnswer || v.UpdateWaiting);
         }
         const string ready = "This mod is also on solona.art. Hebe can keep it up to date from there instead of Heliosphere.";
         const string never = "Heliosphere keeps this mod up to date, as you chose.", failed = "Hebe: the move to solona.art didn't work.";

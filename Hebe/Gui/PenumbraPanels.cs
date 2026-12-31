@@ -8,7 +8,7 @@ using Hebe.Updates;
 namespace Hebe.Gui;
 
 /// <summary>
-/// What Hebe draws inside Penumbra: a picture and a line on a mod's page, and a section in the settings. It only shows finished views
+/// What Hebe draws inside Penumbra: a picture, tagged while an update waits, and a line on a mod's page, and a section in the settings. It only shows finished views
 /// and queues clicks, so it never waits for a file, the network or Penumbra. Every scope closes itself, also after an
 /// error, and the "Hebe" ID keeps its buttons apart from other plugins'.
 /// </summary>
@@ -29,10 +29,26 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (width - size.X) / 2));
         if (look.Path is { } path)
         {
-            if (textures.GetFromFileAbsolute(path).TryGetWrap(out var texture, out var error)) { ImGui.Image(texture.Handle, size); return; }
+            if (textures.GetFromFileAbsolute(path).TryGetWrap(out var texture, out var error))
+            {
+                ImGui.Image(texture.Handle, size);
+                if (updater.ViewOf(folder) is { UpdateWaiting: true }) DrawTag(size);
+                return;
+            }
             if (error != null) pictures.Broken(p);
         }
         ImGui.Dummy(size);
+    }
+
+    /// <summary>Painted over the picture just drawn. It is no item of its own, so it takes no room and no clicks.</summary>
+    private static void DrawTag(System.Numerics.Vector2 picture)
+    {
+        const string text = "Update available";
+        if (PictureFit.Tag(picture, ImGui.CalcTextSize(text)) is not var (from, to, at)) return;
+        var corner = ImGui.GetItemRectMin();
+        var list = ImGui.GetWindowDrawList();
+        list.AddRectFilled(corner + from, corner + to, ImGui.GetColorU32(PictureFit.TagBack));
+        list.AddText(corner + at, ImGui.GetColorU32(PictureFit.TagText), text);
     }
 
     public void DrawMod(string folder)

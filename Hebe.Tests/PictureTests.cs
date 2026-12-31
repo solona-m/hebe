@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using System.Numerics;
 using System.Buffers.Binary;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -423,5 +425,54 @@ public class PictureTests
     {
         for (float panel = 50; panel < 700; panel += 7)
             Assert.Equal(PictureFit.Fit(480, 270, panel, 14, false, 1, 20), PictureFit.Fit(480, 270, panel - 14, 14, true, 1, 20));
+    }
+
+    [Fact] // [AC-update-ribbon-4] [EDGE-update-ribbon-9]
+    public void Tag_InsideThePicture_OrNone()
+    {
+        var text = new Vector2(100, 20);   // so the tag is 120 by 28
+        foreach (float w in new float[] { 1, 60, 119, 120, 121, 480 })
+            foreach (float h in new float[] { 1, 20, 27, 28, 29, 360 })
+            {
+                var tag = PictureFit.Tag(new Vector2(w, h), text);
+                Assert.Equal(w >= 120 && h >= 28, tag != null);
+                if (tag is not var (from, to, at)) continue;
+                Assert.Equal((w, 0f), (to.X, from.Y));   // in the top right corner
+                Assert.Equal(new Vector2(120, 28), to - from);
+                Assert.True(from.X >= 0 && to.Y <= h);
+                Assert.Equal(from + new Vector2(10, 4), at);
+            }
+    }
+
+    [Fact] // [AC-update-ribbon-4] [EDGE-update-ribbon-10]
+    public void Tag_GrowsWithTheText()
+    {
+        var one = PictureFit.Tag(new Vector2(480, 360), new Vector2(100, 20))!.Value;
+        var two = PictureFit.Tag(new Vector2(960, 720), new Vector2(200, 40))!.Value;
+        Assert.Equal((one.From * 2, one.To * 2, one.Text * 2), two);
+    }
+
+    [Fact] // [AC-update-ribbon-6]
+    public void Tag_Readable_OnAnyPicture()
+    {
+        static double Light(Vector4 c)
+        {
+            static double One(float v) => v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+            return 0.2126 * One(c.X) + 0.7152 * One(c.Y) + 0.0722 * One(c.Z);
+        }
+        Assert.Equal((1f, 1f), (PictureFit.TagBack.W, PictureFit.TagText.W));   // nothing of the picture shows through
+        double a = Light(PictureFit.TagBack), b = Light(PictureFit.TagText);
+        Assert.True((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) >= 4.5);
+    }
+
+    [Fact] // [AC-update-ribbon-4] [AC-update-ribbon-5] [AC-update-ribbon-6] [EDGE-update-ribbon-11]
+    public void Tag_DrawnOverTheImageOnly()
+    {
+        string panels = Repo.Read("Hebe/Gui/PenumbraPanels.cs").ReplaceLineEndings("\n");
+        Assert.Equal(2, Regex.Count(panels, @"\bDrawTag\("));   // itself and one call
+        Assert.Matches(@"ImGui\.Image\(texture\.Handle, size\);\s*if \(updater\.ViewOf\(folder\) is \{ UpdateWaiting: true \}\) DrawTag\(size\);\s*return;", panels);
+        string body = Regex.Match(panels, @"void DrawTag\(.*?\n    \}", RegexOptions.Singleline).Value;
+        Assert.Contains("GetWindowDrawList", body);
+        Assert.DoesNotMatch("SetCursor|Dummy|SameLine|Button|IsItem|Selectable|TextUnformatted", body);   // takes no room and no clicks
     }
 }
