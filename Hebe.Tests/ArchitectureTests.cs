@@ -20,6 +20,8 @@ public class ArchitectureTests
         ["Hebe.Gui"] = ["Hebe.Core", "Hebe.Updates", "Hebe.Penumbra"],
     };
 
+    private const string Harness = "Hebe.TestHarness";
+
     private static bool IsOurs(Type t) => t.Assembly == CodeUse.Hebe && t.Namespace?.StartsWith("Hebe") == true;
 
     [Fact] // [AC-sources-12]
@@ -27,7 +29,7 @@ public class ArchitectureTests
     {
         var wrong = from use in CodeUse.Uses
                     let user = CodeUse.Outer(use.By)
-                    where IsOurs(user) && user != typeof(Plugin)
+                    where IsOurs(user) && user != typeof(Plugin) && user.Namespace != Harness
                     from type in CodeUse.TypesOf(use.What)
                     where IsOurs(type) && type.Namespace != user.Namespace && !MayUse[user.Namespace!].Contains(type.Namespace)
                     select $"{user.FullName}.{use.Where} uses {type.FullName}";
@@ -42,12 +44,21 @@ public class ArchitectureTests
         var wrong = from text in CodeUse.Texts
                     let user = CodeUse.Outer(text.By)
                     where text.Value.Contains("solona", StringComparison.OrdinalIgnoreCase) || text.Value.Contains(author, StringComparison.OrdinalIgnoreCase)
-                    where user.Namespace != "System.Text.RegularExpressions.Generated"   // its patterns are checked at their methods
+                    where user.Namespace != Harness && user.Namespace != "System.Text.RegularExpressions.Generated"   // its patterns are checked at their methods
                           && user != typeof(SolonaArtSource) && user != typeof(SolonaFeed) && !(user == typeof(Configuration) && text.Where == ".cctor")
                     select $"{user.FullName}.{text.Where}: {text.Value}";
         Assert.Empty(wrong);
         Assert.Contains(CodeUse.Texts, t => t.By == typeof(SolonaFeed) && t.Value.Contains("solona"));
     }
+
+    [Fact] // [AC-sources-11]
+    public void OnlyPluginUsesTheTestHarness() =>
+        Assert.Empty(from use in CodeUse.Uses
+                     let user = CodeUse.Outer(use.By)
+                     where IsOurs(user) && user != typeof(Plugin) && user.Namespace != Harness
+                     from type in CodeUse.TypesOf(use.What)
+                     where type.Namespace == Harness
+                     select $"{user.FullName}.{use.Where} uses {type.FullName}");
 
     [Fact] // [AC-hebe-core-15]
     public void OnlyPenumbraIpc_Subscribes() =>

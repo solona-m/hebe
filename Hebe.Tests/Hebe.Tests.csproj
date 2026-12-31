@@ -10,6 +10,13 @@
     <LangVersion>14.0</LangVersion>
     <AssemblySearchPaths>$(AssemblySearchPaths);$(DalamudLibPath)</AssemblySearchPaths>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(HebeTestHarness)' == 'true'">
+    <DefineConstants>$(DefineConstants);HEBE_TEST_HARNESS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(HebeTestHarness)' != 'true'">
+    <Compile Remove="TestHarness\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <Reference Include="Dalamud"><HintPath>$(DalamudLibPath)Dalamud.dll</HintPath></Reference>
     <Reference Include="Dalamud.Bindings.ImGui"><HintPath>$(DalamudLibPath)Dalamud.Bindings.ImGui.dll</HintPath></Reference>

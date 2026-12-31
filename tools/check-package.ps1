@@ -39,6 +39,7 @@ $full = (Resolve-Path -LiteralPath $Zip).Path
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $entries = @()
 $manifestText = $null
+$dllText = ''
 $archive = [System.IO.Compression.ZipFile]::OpenRead($full)
 try {
     foreach ($e in $archive.Entries) {
@@ -46,6 +47,10 @@ try {
         if ($e.FullName -ceq 'Hebe.json') {
             $reader = New-Object System.IO.StreamReader($e.Open(), [System.Text.Encoding]::UTF8)
             try { $manifestText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        }
+        if ($e.FullName -ceq 'Hebe.dll') {
+            $reader = New-Object System.IO.StreamReader($e.Open(), [System.Text.Encoding]::GetEncoding(28591))
+            try { $dllText = $reader.ReadToEnd() } finally { $reader.Dispose() }
         }
     }
 } finally {
@@ -62,6 +67,7 @@ if ($size -gt $MaxBytes) {
 
 if ($null -eq $manifestText) { Fail 'Hebe.json' 'there is no Hebe.json at the root of the zip' }
 if (-not ($entries | Where-Object { $_.Name -ceq 'Hebe.dll' })) { Fail 'Hebe.dll' 'there is no Hebe.dll at the root of the zip' }
+if ($dllText.Contains('Hebe.TestHarness')) { Fail 'test harness' 'Hebe.dll was built with the test harness; build with CI=true' }
 # Files that must never ship: runtime assemblies .NET already has. Hebe uses no packages at all.
 $stray = @($entries | Where-Object {
     $leaf = ($_.Name -split '/')[-1]

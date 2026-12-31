@@ -19,7 +19,7 @@ public readonly record struct PictureLook(PictureKind Kind, int Width = 0, int H
 /// in Hebe's own folder, one file per mod and one folder per site. The public methods belong to the game thread and never wait; background work
 /// hands over one finished result, which counts only while its page is still open.
 /// </summary>
-public sealed class Pictures(UpdateSources sources, string folder, Func<DateTime> now, Func<Func<Task>, Task> background, Action<string> log) : IDisposable
+public sealed partial class Pictures(UpdateSources sources, string folder, Func<DateTime> now, Func<Func<Task>, Task> background, Action<string> log) : IDisposable
 {
     public static readonly TimeSpan OpenFor = TimeSpan.FromSeconds(0.4), TryAgain = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan Closed = TimeSpan.FromSeconds(1);

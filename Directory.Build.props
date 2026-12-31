@@ -2,6 +2,9 @@
   <PropertyGroup>
     <DALAMUD_HOME Condition="'$(DALAMUD_HOME)' == ''">$(AppData)\XIVLauncher\addon\Hooks\dev</DALAMUD_HOME>
     <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(DALAMUD_HOME)\</DalamudLibPath>
+    <!-- The test harness (docs/adr/0006) is left out of every build made by GitHub Actions, so it never ships. -->
+    <HebeTestHarness Condition="'$(HebeTestHarness)' == ''">true</HebeTestHarness>
+    <HebeTestHarness Condition="'$(CI)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true'">false</HebeTestHarness>
   </PropertyGroup>
 
   <!-- Every build is stamped yyMM.<git commit count> (UTC), so a tag name, the manifest's

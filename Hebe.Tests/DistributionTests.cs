@@ -168,6 +168,18 @@ public class PackageCheckScriptTests : IDisposable
         Assert.Contains(name, err);
     }
 
+    [Fact] // [AC-sources-11]
+    public void TestHarness_Fails()
+    {
+        string path = Path.Combine(dir, "harness.zip");
+        File.Copy(Zip(dll: false), path);
+        using (var z = ZipFile.Open(path, ZipArchiveMode.Update))
+        using (var s = z.CreateEntry("Hebe.dll").Open()) s.Write([0, 200, .. "Hebe.TestHarness"u8, 0]);
+        var (code, err) = Run(path, "2612.1.0.0");
+        Assert.Equal(1, code);
+        Assert.Contains("test harness", err);
+    }
+
     [Fact] // [AC-hebe-core-12]
     public void DirtyTree_Fails_UnlessAllowDirty()
     {

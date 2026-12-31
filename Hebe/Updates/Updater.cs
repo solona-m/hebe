@@ -14,7 +14,7 @@ public sealed record UpdaterEnvironment(Func<DateTime> Now, Func<Func<Task>, Tas
 /// and hand each finished pack to <see cref="ModSwap"/> at a safe moment. <see cref="Tick"/> runs on the game thread every frame; background work and
 /// clicks come back through a queue, so nothing here needs a lock.
 /// </summary>
-public sealed class Updater : IDisposable
+public sealed partial class Updater : IDisposable
 {
     private static readonly TimeSpan Day = TimeSpan.FromHours(24), Minute = TimeSpan.FromMinutes(1);
 
@@ -528,8 +528,10 @@ public sealed class Updater : IDisposable
     private void MakeViews()
     {
         (viewsWanted, nextViews) = (false, env.Now() + TimeSpan.FromMilliseconds(250));
-        shown = builder.Make(mods.Values.Select(m => new ModState(m, Of(m), problems.TryGetValue(m.Folder, out var p) ? p : null, jobs.Find(j => j.Folder == m.Folder)?.Shown)), Modes, !config.HidePictures);
+        shown = builder.Make(mods.Values.Select(StateOf), Modes, !config.HidePictures);
     }
+
+    private ModState StateOf(InstalledMod m) => new(m, Of(m), problems.TryGetValue(m.Folder, out var p) ? p : null, jobs.Find(j => j.Folder == m.Folder)?.Shown);
 
     /// <summary>A swap under way is finished at the next start: the journal has it.</summary>
     public void Dispose()
