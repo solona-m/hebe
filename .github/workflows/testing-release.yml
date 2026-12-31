@@ -26,22 +26,23 @@ jobs:
           # tag fetch below works without it.
           persist-credentials: false
 
+      # One exact Dalamud, checked by its hash, so the same commit always builds against the same one.
       - name: Download Dalamud
         shell: pwsh
         run: |
-          Invoke-WebRequest 'https://goatcorp.github.io/dalamud-distrib/stg/latest.zip' -OutFile dalamud.zip
-          Expand-Archive dalamud.zip -DestinationPath dalamud_dist
+          & ./tools/get-dalamud.ps1 -Folder dalamud_dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "DALAMUD_HOME=$env:GITHUB_WORKSPACE\dalamud_dist" | Out-File -Append $env:GITHUB_ENV
 
-      # Staging Dalamud can move to a new API before release Dalamud does; building against it would ship a zip
-      # labelled with our DalamudApiLevel but compiled against another.
+      # The pinned Dalamud and DalamudApiLevel are raised by hand, in two files: a zip labelled with one API level but
+      # compiled against another must not ship.
       - name: Check the Dalamud API level
         shell: pwsh
         run: |
           $dalamud = [Reflection.AssemblyName]::GetAssemblyName("$env:DALAMUD_HOME\Dalamud.dll").Version.Major
           $level = [regex]::Match((Get-Content Hebe/Hebe.csproj -Raw), '<DalamudApiLevel>(\d+)</DalamudApiLevel>').Groups[1].Value
           if ("$dalamud" -ne "$level") {
-            Write-Error "Staging Dalamud.dll is API $dalamud but Hebe/Hebe.csproj says DalamudApiLevel $level."
+            Write-Error "The pinned Dalamud.dll is API $dalamud but Hebe/Hebe.csproj says DalamudApiLevel $level."
             exit 1
           }
           Write-Host "Dalamud API $dalamud matches DalamudApiLevel $level."

@@ -444,6 +444,21 @@ public class WorkflowTests
         }
     }
 
+    [Fact] // [AC-sources-12]
+    public void Dalamud_IsPinnedAndHashed()
+    {
+        foreach (var name in AllWorkflows())
+        {
+            var code = Code(name);
+            var get = IndexOf(code, "& ./tools/get-dalamud.ps1 -Folder dalamud_dist");
+            Assert.True(get >= 0 && code[get + 1].Trim() == ExitCheck, name);
+            Assert.DoesNotContain("dalamud-distrib", CodeText(name));   // the address is in one place only
+        }
+        string script = Repo.Read("tools/get-dalamud.ps1");
+        Assert.Matches(@"\$Url = 'https://raw\.githubusercontent\.com/goatcorp/dalamud-distrib/[0-9a-f]{40}/latest\.zip'", script);
+        Assert.Matches(@"\$Sha256 = '[0-9a-f]{64}'", script);
+    }
+
     [Fact] // [AC-hebe-core-12]
     public void Test_workflow_checks_the_tree_is_clean_after_build()
     {

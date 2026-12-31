@@ -41,6 +41,46 @@ public class ReadmeTests
         Assert.NotEmpty(targets);
         Assert.All(targets, t => Assert.StartsWith("https://", t));
     }
+
+    [Fact] // [AC-sources-12]
+    public void AgentsFile_NamesTheCommands()
+    {
+        string a = Repo.Read("AGENTS.md");
+        foreach (var s in new[] { "dotnet build Hebe/Hebe.csproj -c Release", "dotnet test Hebe.Tests/Hebe.Tests.csproj -c Release --filter \"Speed!=Slow\"", "default branch: `test`", "## Sensitive areas", "known-issue" })
+            Assert.Contains(s, a);
+        Assert.Equal("@AGENTS.md", Repo.Read("CLAUDE.md").Trim());
+    }
+}
+
+[Trait("Speed", "Slow")]
+public class GetDalamudScriptTests
+{
+    private static int Run(TempFolder t, string sha)
+    {
+        // a file address, so nothing is downloaded
+        var psi = new ProcessStartInfo("powershell.exe") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(Repo.Root, "tools", "get-dalamud.ps1"), "-Folder", t["out"], "-Url", new Uri(t["in.zip"]).AbsoluteUri, "-Sha256", sha })
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync();
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) Assert.Contains("get-dalamud: hash", err.Result);
+        return p.ExitCode;
+    }
+
+    [Fact] // [AC-sources-12] [EDGE-sources-33]
+    public void WrongHash_Fails()
+    {
+        using var t = new TempFolder();
+        byte[] zip = PackBuilder.Raw(("Dalamud.dll", [1, 2, 3]));
+        File.WriteAllBytes(t["in.zip"], zip);
+        Assert.Equal(1, Run(t, new string('0', 64)));
+        Assert.False(Directory.Exists(t["out"]));
+        Assert.Equal(0, Run(t, PackBuilder.Sha(zip)));
+        Assert.True(File.Exists(Path.Combine(t["out"], "Dalamud.dll")));
+        Assert.False(File.Exists(t["out.zip"]));
+    }
 }
 
 [Trait("Speed", "Slow")]
