@@ -9,7 +9,7 @@ public enum UpdateMode
 }
 
 /// <summary>
-/// The current pack of one mod. <see cref="Key"/> names it in the settings and starts with "&lt;source&gt;/", except solona.art's.
+/// The current pack of one mod. <see cref="Key"/> names it in the settings and starts with "&lt;source&gt;/", except the first site's.
 /// For a hidden mod it is the ID, never its address.
 /// </summary>
 public sealed record Offer(string Source, string Key, string DownloadSlug, string DisplayName, string Author, string Version, long Size, string Sha256, bool Auto, string? Page)

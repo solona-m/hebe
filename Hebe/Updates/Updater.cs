@@ -10,13 +10,12 @@ public sealed record UpdaterEnvironment(Func<DateTime> Now, Func<Func<Task>, Tas
                                         Func<string, long> FreeSpace, Action<string> Log);
 
 /// <summary>
-/// Runs the steps in order: read the mods, read the feed, decide, download one at a time, and hand each finished pack to
+/// Runs the steps in order: read the mods, read the sites' lists, decide, download one at a time, and hand each finished pack to
 /// <see cref="ModSwap"/> at a safe moment. <see cref="Tick"/> runs on the game thread every frame; background work and
 /// clicks come back through a queue, so nothing here needs a lock.
 /// </summary>
 public sealed class Updater : IDisposable
 {
-    public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(4);
     private static readonly TimeSpan Day = TimeSpan.FromHours(24), Minute = TimeSpan.FromMinutes(1);
 
     private const string CantRead = "Hebe can't read its own settings, so updates wait. Close any program that has them open. Hebe keeps trying.";
@@ -54,23 +53,22 @@ public sealed class Updater : IDisposable
     private readonly INotices notices;
     private readonly UpdaterEnvironment env;
     private readonly InstalledMods reader;
+    private readonly SourceChecks checks;
     private readonly CancellationTokenSource closing = new();
     private readonly ConcurrentQueue<Action> inbox = new();
     private readonly List<Job> jobs = [];
     private readonly Dictionary<string, UpdateProblem> problems = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> notBefore = new(StringComparer.Ordinal);
     private readonly HashSet<(string, string, string)> announced = [];
-    private readonly List<(string, string)> updated = [], moved = [];
+    private readonly List<(string, string)> updated = [];
+    private readonly List<(string Site, string Folder, string Name)> moved = [];
     private readonly DateTime started;
     private Configuration config => store.Current;
-    private IUpdateSource source => sources.All[0];
 
     private Workspace? space;
     private Dictionary<string, InstalledMod> mods = new(StringComparer.Ordinal);
-    private bool recovered, scanWanted, scanning, checking, cleaning, cleanWanted, trashWanted, emptying, viewsWanted = true, saidNoPenumbra, saidCantRead;
-    private DateTime nextCheck, nextViews, nextRecover;
-    private DateTime? lastAttempt;
-    private string status = "Not checked yet.";
+    private bool recovered, scanWanted, scanning, cleaning, cleanWanted, trashWanted, emptying, viewsWanted = true, saidNoPenumbra, saidCantRead;
+    private DateTime nextViews, nextRecover;
     private volatile IReadOnlyDictionary<string, ModView> views = new Dictionary<string, ModView>();
     private volatile IReadOnlyDictionary<string, Picture> pictures = new Dictionary<string, Picture>();
     private volatile SettingsView settings = SettingsView.Empty;
@@ -79,6 +77,7 @@ public sealed class Updater : IDisposable
     {
         (this.penumbra, this.sources, this.store, this.swap, this.notices, this.env) = (penumbra, sources, store, swap, notices, env);
         reader = new InstalledMods(sources);
+        checks = new SourceChecks(sources, env.Now);
         started = env.Now();
         swap.Installed += OnInstalled;
         swap.Undone += OnUndone;
@@ -107,9 +106,15 @@ public sealed class Updater : IDisposable
     public void Update(string folder) => Post(() => Ask(folder));
     /// <param name="shown">The losses the page named when the button was pressed.</param>
     public void Move(string folder, IReadOnlyList<LostChoice> shown) => Post(() => Ask(folder, shown));
-    public void AcceptAuthor(string folder) => Post(() => { store.Edit(folder, source.Id).AuthorAccepted = true; Changed(folder); });
-    public void Confirm(string folder, string key) => Post(() => { store.Edit(folder, source.Id).ConfirmedKey = key; Changed(folder); });
-    public void Refuse(string folder) => Post(() => { store.Edit(folder, source.Id).Refused = true; Drop(folder); Changed(folder); });
+    public void AcceptAuthor(string folder, string site) => Post(() => { store.Edit(folder, site).AuthorAccepted = true; Changed(folder); });
+    public void Confirm(string folder, string site, string key) => Post(() => { store.Edit(folder, site).ConfirmedKey = key; Changed(folder); });
+    /// <param name="site">The site the page asked about; empty when it named several.</param>
+    public void Refuse(string folder, string site) => Post(() =>
+    {
+        (site.Length > 0 ? store.Edit(folder, site) : store.Edit(folder)).Refused = true;
+        Drop(folder);
+        Changed(folder);
+    });
     public void AskAgain(string folder) => Post(() => { store.Edit(folder).Refused = false; Changed(folder); });
     public void Choose(string folder, UpdateMode? mode) => Post(() =>
     {
@@ -131,15 +136,16 @@ public sealed class Updater : IDisposable
         DropUnasked(j => j.Mod.Folder == folder);
         Changed(folder);
     });
-    public void ChooseForSource(UpdateMode mode) => Post(() =>
+    public void ChooseForSource(string site, UpdateMode mode) => Post(() =>
     {
-        config.SourceModes[source.Id] = mode;
-        DropUnasked(_ => true);
+        config.SourceModes[site] = mode;
+        DropUnasked(j => j.Offer.Source == site);
         store.Changed();
-        Decide(mods.Values);
+        Decide(mods.Values, site);
     });
     public void ShowPictures(bool show) => Post(() => { config.HidePictures = !show; store.Changed(); viewsWanted = true; });
-    public void CheckNow() => Post(() => { if (!checking && (lastAttempt is not { } l || env.Now() - l >= Minute)) nextCheck = env.Now(); });
+    /// <param name="only">Null asks every site.</param>
+    public void CheckNow(string? only = null) => Post(() => { foreach (var s in sources.All) if (only == null || s.Id == only) checks.AskNow(s.Id); });
 
     /// <summary>Hebe's own swap also makes Penumbra say a mod was deleted and added: those are not the player's doing.</summary>
     public void ModDeleted(string folder)
@@ -226,7 +232,7 @@ public sealed class Updater : IDisposable
         if (scanWanted && !scanning) Scan(space);
         if (trashWanted && !emptying && !cleaning) EmptyTrash(space);
         if (cleanWanted && !cleaning && !emptying && !swap.Busy && jobs.All(j => j.Stage == Stage.Queued)) Clean(space);
-        if (!checking && env.LoggedIn() && env.Now() >= nextCheck) Check();
+        if (env.LoggedIn()) foreach (var site in checks.Due) Check(site);
         StartDownload(space);
         StartSwap(space);
     }
@@ -254,27 +260,26 @@ public sealed class Updater : IDisposable
         }, () => scanning = false);
     }
 
-    private void Check()
+    private void Check(IUpdateSource site)
     {
-        (checking, lastAttempt, nextCheck) = (true, env.Now(), env.Now() + CheckEvery);
+        checks.Started(site.Id);
         viewsWanted = true;
         Run(async () =>
         {
             string result = "Last checked {0}.";
-            try { await source.Refresh(closing.Token).ConfigureAwait(false); }
-            catch (NewerSchemaException) { result = $"Hebe needs an update to read {source.DisplayName}'s list."; }
+            try { await site.Refresh(closing.Token).ConfigureAwait(false); }
+            catch (NewerSchemaException) { result = $"Hebe needs an update to read {site.DisplayName}'s list."; }
             catch (Exception e) when (e is UpdateException or InvalidDataException or IOException)
             {
-                env.Log($"{source.DisplayName}: {e.Message}");
-                result = $"{source.DisplayName}'s list couldn't be read {{0}}. Hebe tries again later.";
+                env.Log($"{site.DisplayName}: {e.Message}");
+                result = $"{site.DisplayName}'s list couldn't be read {{0}}. Hebe tries again later.";
             }
             Post(() =>
             {
-                checking = false;
-                status = string.Format(result, "at " + env.Now().ToLocalTime().ToString("HH:mm"));
-                Decide(mods.Values);
+                checks.Ended(site.Id, string.Format(result, "at " + env.Now().ToLocalTime().ToString("HH:mm")));
+                Decide(mods.Values, site.Id);
             });
-        }, () => checking = false);
+        }, () => checks.Failed(site.Id));
     }
 
     // ---- deciding
@@ -285,14 +290,16 @@ public sealed class Updater : IDisposable
     private HeliosphereRecord? CopyRecord(InstalledMod mod) => mod.Heliosphere is { } copy ? config.Heliosphere.GetValueOrDefault(copy.Id) : null;
 
     private UpdateMode ModeOf(IUpdateSource site) => config.SourceModes.TryGetValue(site.Id, out var m) && m != UpdateMode.Never ? m : site.DefaultMode;
-    private Dictionary<string, UpdateMode> Modes => new() { [source.Id] = ModeOf(source) };
+    private Dictionary<string, UpdateMode> Modes => sources.All.ToDictionary(s => s.Id, ModeOf);
 
-    private void Decide(IEnumerable<InstalledMod> which)
+    /// <param name="only">News from one site changes nothing about another's mods.</param>
+    private void Decide(IEnumerable<InstalledMod> which, string? only = null)
     {
         var news = new List<(string, string)>();
         foreach (var mod in which.ToList())
         {
             var d = Of(mod);
+            if (only != null && (d.Source ?? mod.Heliosphere?.Source) != only) continue;
             if (d.Drop == JobDrop.All) Drop(mod.Folder);
             else if (d.Drop == JobDrop.Unasked) DropUnasked(j => j.Mod.Folder == mod.Folder);
             if (d.Remember)
@@ -408,7 +415,7 @@ public sealed class Updater : IDisposable
             var r = store.Edit(folder, job.Offer.Source);
             (r.TriedSha, r.TriedAt) = (job.Offer.Sha256, env.Now());
         }
-        else notBefore[folder] = nextCheck;
+        else notBefore[folder] = checks.NextOf(job.Offer.Source);
         Remove(job);
     }
 
@@ -429,7 +436,7 @@ public sealed class Updater : IDisposable
             switch (swap.Start(ws, folder, job.Pack!, job.Offer, job.Mod.Heliosphere is { } copy ? new Move(copy, job.Groups, job.Agreed) : null))
             {
                 case SwapStart.Started: viewsWanted = true; return;
-                case SwapStart.NotOurs: Remove(job); (scanWanted, notBefore[folder]) = (true, nextCheck); break;   // the scan may see nothing new
+                case SwapStart.NotOurs: Remove(job); (scanWanted, notBefore[folder]) = (true, checks.NextOf(job.Offer.Source)); break;   // the scan may see nothing new
                 case SwapStart.LosesChoice: Hold(job, swap.Missing); break;
                 case SwapStart.NotQuiet: (job.Stage, job.Blocked, job.Waiting, job.NextTry) = (Stage.Ready, true, "the mod's folder was just changed", swap.QuietAt); break;
                 case SwapStart.Wait: (job.Stage, job.NextTry) = (Stage.Ready, env.Now() + TimeSpan.FromSeconds(5)); break;
@@ -485,7 +492,7 @@ public sealed class Updater : IDisposable
         string name = done.HeliosphereId != null && job != null ? ModViews.Shown(job.Offer, job.Mod)
             : done.HeliosphereId == null && mods.ContainsKey(folder) ? ModViews.NameOf(mods, folder)
             : ModViews.Short(PackMeta.OfFolder(new Workspace(done.ModRoot).Mod(folder))?.Name ?? done.OldName);
-        (done.HeliosphereId == null ? updated : moved).Add((folder, name));
+        if (done.HeliosphereId == null) updated.Add((folder, name)); else moved.Add((site, folder, name));
         if (job != null) Remove(job);
         scanWanted = viewsWanted = true;
     }
@@ -501,12 +508,14 @@ public sealed class Updater : IDisposable
     {
         if (updated.Count + moved.Count == 0 || jobs.Any(j => !j.Blocked)) return;
         if (updated.Count > 0) notices.Updated(updated.ToList());
-        if (moved.Count > 0) notices.Moved(moved.ToList());
+        foreach (var from in moved.GroupBy(m => m.Site)) notices.Moved(NameOf(from.Key), from.Select(m => (m.Folder, m.Name)).ToList());
         updated.Clear();
         moved.Clear();
     }
 
     // ---- small things
+
+    private string NameOf(string site) => sources.Of(site)?.DisplayName ?? site;
 
     private void Changed(string folder)
     {
@@ -574,12 +583,13 @@ public sealed class Updater : IDisposable
         {
             var d = Of(mod);
             UpdateProblem? problem = problems.TryGetValue(mod.Folder, out var p) ? p : null;
-            if (ModViews.Of(mod, d, problem, Progress(mod.Folder), source.DisplayName) is { } v) next[mod.Folder] = v;
+            if (ModViews.Of(mod, d, problem, Progress(mod.Folder), NameOf) is { } v) next[mod.Folder] = v;
             if (!config.HidePictures && d.Picture is { } picture) shown[mod.Folder] = picture;
         }
         (views, pictures) = (next, shown);
-        settings = new SettingsView(source.DisplayName, ModeOf(source), checking ? "Checking…" : status,
-                                    !checking && (lastAttempt is not { } l || env.Now() - l >= Minute),
+        settings = new SettingsView(sources.All.Select(s => new SiteView(s.Id, s.DisplayName, ModeOf(s))).ToList(),
+                                    sources.All is [var only] ? checks.StatusOf(only.Id) : string.Join("\n", sources.All.Select(s => $"{s.DisplayName}: {checks.StatusOf(s.Id)}")),
+                                    sources.All.Any(s => checks.CanAsk(s.Id)),
                                     next.Values.Where(v => v.NeedsAnswer).Select(v => (v.Folder, v.Name)).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList()) { ShowPictures = !config.HidePictures };
     }
 

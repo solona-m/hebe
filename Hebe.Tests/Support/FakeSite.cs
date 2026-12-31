@@ -14,7 +14,7 @@ internal sealed class FakeSite(string id = "other.site", string? heliosphereAuth
     /// <summary>A check waits here until the test lets it go.</summary>
     public Task? Hangs;
     public Action? DuringDownload;
-    public int Checks, Downloads, Pictures;
+    public int Checks, Downloads, Pictures, Held;
     public readonly byte[] Image = PictureTests.Jpeg(id: 9);
 
     public string Id => id;
@@ -34,7 +34,7 @@ internal sealed class FakeSite(string id = "other.site", string? heliosphereAuth
     public async Task Refresh(CancellationToken ct)
     {
         Checks++;
-        if (Hangs != null) await Hangs.WaitAsync(ct);
+        if (Hangs is { IsCompleted: false }) { Held++; await Hangs.WaitAsync(ct); }
         if (Down) throw new UpdateException(UpdateProblem.Network);
         if (NewerSchema) { Listed = false; throw new NewerSchemaException(); }
         Listed = true;

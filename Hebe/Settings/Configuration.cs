@@ -37,7 +37,7 @@ public sealed class ModRecord
     internal bool SaysSomething => BaselineSha != null || BaselineKey != null || InstalledSha != null || ConfirmedKey != null || AuthorAccepted || Refused || TriedSha != null;
 }
 
-/// <summary>What Hebe remembers about one of Solona's mods on Heliosphere, by Heliosphere's ID: its folder names change with every version.</summary>
+/// <summary>What Hebe remembers about a mod from Heliosphere, by its ID there: its folder names change with every version.</summary>
 public sealed class HeliosphereRecord
 {
     /// <summary>Hebe took it over once. If Heliosphere puts its copy back, only the player's click moves it again.</summary>

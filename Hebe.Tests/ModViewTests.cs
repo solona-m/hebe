@@ -34,7 +34,7 @@ public class ModViewTests
         record ??= new();
         if (newer) record.BaselineSha = FeedTests.Sha2; else record.InstalledSha = FeedTests.Sha1;
         if (tried) (record.TriedSha, record.TriedAt) = (FeedTests.Sha1, Now);
-        return ModViews.Of(mod, Decide(mod, record), problem, job, "solona.art");
+        return ModViews.Of(mod, Decide(mod, record), problem, job, s => s);
     }
 
     private static string Buttons(ModView v) => string.Join(" ", new[] { v.CanUpdate ? "update" : "", v.CanReinstall ? "reinstall" : "", v.AsksAuthor ? "author" : "", v.CanAskAgain ? "again" : "",
@@ -51,8 +51,8 @@ public class ModViewTests
         Is(View(newer: true, job: new("downloading 40%", false, false)), "Hebe: downloading 40%", "choice");
         Is(View(newer: true, job: new("waiting: another plugin is using temporary settings", true, false)), "Hebe: waiting: another plugin is using temporary settings", "update choice");
         Is(View(newer: true, job: new("Close that window.", false, true)), "Close that window.", "choice");
-        Is(View(newer: true, problem: UpdateProblem.Network), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Network)}.", "update page choice");
-        Is(View(newer: true, tried: true, problem: UpdateProblem.BadPack), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.BadPack)}.", "page choice");
+        Is(View(newer: true, problem: UpdateProblem.Network), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Network, "solona.art")}.", "update page choice");
+        Is(View(newer: true, tried: true, problem: UpdateProblem.BadPack), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.BadPack, "solona.art")}.", "page choice");
         Is(View(newer: true, tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", "page choice");
         Is(View(author: "Someone", newer: true), "This copy says it is by Someone, not Solona. Update it from solona.art?", "author");
         Is(View(author: "Someone", version: "2.0.0", record: new() { AuthorAccepted = true }), "Hebe: up to date (2.0.0)", "reinstall choice");
@@ -110,7 +110,7 @@ public class ModViewTests
             var copy = new HeliosphereRecord { Moved = moved, Choice = mode };
             if (held != null) copy.Held["sha"] = held;
             var one = newer ? mod : mod with { Version = "3.0" };
-            return ModViews.Of(one, Decide(one, record, copy), problem, job, "solona.art");
+            return ModViews.Of(one, Decide(one, record, copy), problem, job, s => s);
         }
         void Is(ModView? v, string text, bool button)
         {
@@ -136,8 +136,8 @@ public class ModViewTests
         var lost = Of(held: missing, moved: true);
         Is(lost, $"This mod is also on solona.art, but that version doesn't have options you use: Top: YAB S; Feet: nothing chosen; Long: {new string('x', 99)}…. Hebe leaves it with Heliosphere unless you move it.", true);
         Assert.Equal(missing.Missing, lost!.Missing);   // the click carries the exact names
-        Is(Of(problem: UpdateProblem.Network), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Network)}.", true);
-        Is(Of(problem: UpdateProblem.Mismatch, tried: true, moved: true), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Mismatch)}.", false);
+        Is(Of(problem: UpdateProblem.Network), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Network, "solona.art")}.", true);
+        Is(Of(problem: UpdateProblem.Mismatch, tried: true, moved: true), $"Hebe: the update didn't work: {UpdateProblems.Text(UpdateProblem.Mismatch, "solona.art")}.", false);
         Is(Of(tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", false);
         Is(Of(held: missing, tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", false);   // no button that does nothing
         Is(Of(moved: true), "Hebe has moved this mod to solona.art before, so it leaves this copy with Heliosphere.", true);
@@ -148,8 +148,8 @@ public class ModViewTests
     [Fact] // [AC-helio-redirect-7]
     public void MovedNotice_SaysWhereItUpdatesFrom()
     {
-        Assert.Equal("Mod now updates from solona.art", NoticeText.MovedTitle(1));
-        Assert.Equal("3 mods now update from solona.art", NoticeText.MovedTitle(3));
+        Assert.Equal("Mod now updates from solona.art", NoticeText.MovedTitle("solona.art", 1));
+        Assert.Equal("3 mods now update from solona.art", NoticeText.MovedTitle("solona.art", 3));
         Assert.Equal("Iris\nIt came from Heliosphere. You'll see it after a redraw or a zone change.", NoticeText.Moved([("f", "Iris")]));
         Assert.Equal("Iris\nRose\nThey came from Heliosphere. You'll see it after a redraw or a zone change.", NoticeText.Moved([("f", "Iris"), ("g", "Rose")]));
     }
@@ -183,6 +183,6 @@ public class ModViewTests
     public void UnknownMod_HasNoView_EvenWhenRefused()
     {
         var mod = new InstalledMod("Other", "Other", "Someone", "1", "https://example.com/");
-        Assert.Null(ModViews.Of(mod, Decide(mod, new() { Refused = true }), null, null, "solona.art"));
+        Assert.Null(ModViews.Of(mod, Decide(mod, new() { Refused = true }), null, null, s => s));
     }
 }

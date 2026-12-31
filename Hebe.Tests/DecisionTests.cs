@@ -227,7 +227,7 @@ public class DecisionTests
                                     var mod = new InstalledMod("m", "Iris - by Solona", author, version, site) { Heliosphere = site.Contains("helio") ? new("solona.art", "id", "Iris", version, "s") : null };
                                     var record = new ModRecord { Choice = choice, TriedSha = tried ? FeedTests.Sha1 : null, TriedAt = Now };
                                     var d = UpdateRules.Decide(new RuleInput(mod, Match(mod, null), record, null, new Dictionary<string, UpdateMode>(), job != null, Now));
-                                    if (ModViews.Of(mod, d, problem, job, "solona.art") is not { HasChoice: true } v || d.Verdict == Verdict.StaysWithHeliosphere) { Assert.False(d.MayStart); continue; }
+                                    if (ModViews.Of(mod, d, problem, job, s => s) is not { HasChoice: true } v || d.Verdict == Verdict.StaysWithHeliosphere) { Assert.False(d.MayStart); continue; }
                                     seen++;
                                     Assert.Equal(job != null ? job.CanSkipTheWait && !job.HeldUp : d.MayStart, v.CanUpdate || v.CanReinstall || v.CanMove);
                                 }

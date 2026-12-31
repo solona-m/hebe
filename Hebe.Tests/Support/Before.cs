@@ -14,10 +14,10 @@ internal static class Same
         + $"{(again ? " again" : "")}{(choice ? " choice " + chosen : "")}{(waiting ? " tag" : "")} | {missing} | {suggestions} | {page}";
 
     public static string Show(Old.ModView? v) => v == null ? "nothing" : Show(v.CanUpdate, v.CanReinstall, v.CanMove, v.AsksAuthor, v.CanAskAgain, v.HasChoice, v.UpdateWaiting, v.Text,
-        string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => o.Key + " " + o.Version)), v.Page, v.Choice?.ToString());
+        string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => $"{o.Key} {o.DisplayName} {o.Version}")), v.Page, v.Choice?.ToString());
 
     public static string Show(ModView? v) => v == null ? "nothing" : Show(v.CanUpdate, v.CanReinstall, v.CanMove, v.AsksAuthor, v.CanAskAgain, v.HasChoice, v.UpdateWaiting, v.Text,
-        string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => o.Key + " " + o.Version)), v.Page, v.Choice?.ToString());
+        string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => $"{o.Offer.Key} {o.Text}")), v.Page, v.Choice?.ToString());
 
     public static UpdateMode? Today(Old.UpdateMode? m) => (UpdateMode?)(int?)m;
 
@@ -63,7 +63,7 @@ internal static class Same
         var (hash, hashOf) = d.Remember ? (d.Offer!.Sha256, d.Offer.Key) : (record?.BaselineSha, record?.BaselineKey);
         bool stays = had && (queued!.Value.Swapping || d.Drop == JobDrop.Nothing || (d.Drop == JobDrop.Unasked && queued.Value.Asked));
         string today = Outcome(hash, hashOf, stays || d.StartsByItself, d.Announces, had ? null : d.MayStart,
-                               Show(ModViews.Of(mod, d, null, queued == null ? null : new JobProgress("waiting for its turn", false, false), "solona.art")), d.Picture?.Address.Replace("https://solona.art/", ""));
+                               Show(ModViews.Of(mod, d, null, queued == null ? null : new JobProgress("waiting for its turn", false, false), s => s)), d.Picture?.Address.Replace("https://solona.art/", ""));
         return old == today ? null : $"{mod.Folder} ({mod.Name} {mod.Version} by {mod.Author}):\n  old {old}\n  new {today}";
     }
 }

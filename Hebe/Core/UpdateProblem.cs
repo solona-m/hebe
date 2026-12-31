@@ -14,12 +14,13 @@ public sealed class NewerSchemaException : Exception;
 
 public static class UpdateProblems
 {
-    public static string Text(UpdateProblem p) => p switch
+    /// <param name="site">The site's name, as the player knows it.</param>
+    public static string Text(UpdateProblem p, string site) => p switch
     {
-        UpdateProblem.Network => "solona.art couldn't be reached",
-        UpdateProblem.NotFound => "the file isn't on solona.art right now",
-        UpdateProblem.Mismatch => "the download didn't match what solona.art announced",
-        UpdateProblem.UnsafeAddress => "the download led somewhere other than solona.art",
+        UpdateProblem.Network => $"{site} couldn't be reached",
+        UpdateProblem.NotFound => $"the file isn't on {site} right now",
+        UpdateProblem.Mismatch => $"the download didn't match what {site} announced",
+        UpdateProblem.UnsafeAddress => $"the download led somewhere other than {site}",
         UpdateProblem.UnsafePack => "the mod file holds something Hebe won't unpack",
         UpdateProblem.BadPack => "the mod file is damaged",
         UpdateProblem.NeedsNewerPenumbra => "it needs a newer Penumbra",

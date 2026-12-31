@@ -83,7 +83,7 @@ public partial class UpdaterTests
         var files = Directory.GetFiles(Path.Combine(s.Mods, Hs)).ToDictionary(f => f, File.ReadAllText);
         s.Updater.Update(Hs);
         s.Updater.Move(Hs, []);
-        s.Updater.Confirm(Hs, "iris");
+        s.Updater.Confirm(Hs, "solona.art", "iris");
         s.Run();
         Assert.Null(s.View(Hs));
         Assert.Equal(PictureKind.None, s.OpenPage(Hs).Kind);

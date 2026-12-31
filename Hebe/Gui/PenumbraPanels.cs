@@ -14,8 +14,8 @@ namespace Hebe.Gui;
 /// </summary>
 public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureProvider textures, Action<string> openPage, Action<string> openMod)
 {
-    private static readonly (string Text, UpdateMode? Mode)[] ModChoices =
-        [("Use the setting for solona.art mods", null), ("Automatic", UpdateMode.Automatic), ("Notify only", UpdateMode.NotifyOnly), ("Never", UpdateMode.Never)];
+    private static (string Text, UpdateMode? Mode)[] ModChoices(string site) =>
+        [($"Use the setting for {site} mods", null), ("Automatic", UpdateMode.Automatic), ("Notify only", UpdateMode.NotifyOnly), ("Never", UpdateMode.Never)];
 
     /// <summary>Above the tabs. Dalamud loads the file off the game thread, and lets the texture go once it isn't drawn.</summary>
     public void DrawPicture(string folder)
@@ -59,10 +59,10 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
         if (v.CanUpdate && PurpleButton("Update")) updater.Update(v.Folder);
         if (v.CanMove)
         {
-            if (ImGui.Button("Get this from solona.art")) updater.Move(v.Folder, v.Missing);
+            if (ImGui.Button($"Get this from {v.SourceName}")) updater.Move(v.Folder, v.Missing);
             if (ImGui.IsItemHovered())
-                Tip($"Replaces the mod's folder with the one from solona.art. Changes you made to its files are lost; {(v.Missing.Count > 0 ? "the options named above go to the new version's default" : "your options stay")}.\n"
-                    + "It then updates from solona.art, not from Heliosphere.");
+                Tip($"Replaces the mod's folder with the one from {v.SourceName}. Changes you made to its files are lost; {(v.Missing.Count > 0 ? "the options named above go to the new version's default" : "your options stay")}.\n"
+                    + $"It then updates from {v.SourceName}, not from Heliosphere.");
         }
         if (v.CanReinstall)
         {
@@ -71,30 +71,31 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
         }
         if (v.AsksAuthor)
         {
-            if (ImGui.Button("Yes, update it")) updater.AcceptAuthor(v.Folder);
+            if (ImGui.Button("Yes, update it")) updater.AcceptAuthor(v.Folder, v.Source);
             ImGui.SameLine();
-            if (ImGui.Button("No, leave it alone")) updater.Refuse(v.Folder);
+            if (ImGui.Button("No, leave it alone")) updater.Refuse(v.Folder, v.Source);
         }
-        foreach (var offer in v.Suggestions)
+        foreach (var (offer, text) in v.Suggestions)
         {
-            using var one = ImRaii.PushId(offer.Key);
-            if (ImGui.Button("Yes")) updater.Confirm(v.Folder, offer.Key);
+            using var one = ImRaii.PushId($"{offer.Source}/{offer.Key}");
+            if (ImGui.Button("Yes")) updater.Confirm(v.Folder, offer.Source, offer.Key);
             ImGui.SameLine();
-            ImGui.TextUnformatted($"{offer.DisplayName} {offer.Version}");
+            ImGui.TextUnformatted(text);
             if (offer.Page is { } about)
             {
                 ImGui.SameLine();
                 if (ImGui.SmallButton("See its page")) openPage(about);
             }
         }
-        if (v.Suggestions.Count > 0 && ImGui.Button("No")) updater.Refuse(v.Folder);
+        if (v.Suggestions.Count > 0 && ImGui.Button("No")) updater.Refuse(v.Folder, v.Source);
         if (v.CanAskAgain && ImGui.Button("Ask me again")) updater.AskAgain(v.Folder);
         if (v.Page is { } page && ImGui.Button("Open its page")) openPage(page);
         if (!v.HasChoice) return;
+        var choices = ModChoices(v.SourceName);
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 18);
-        using var combo = ImRaii.Combo("Updates", ModChoices.First(c => c.Mode == v.Choice).Text);
+        using var combo = ImRaii.Combo("Updates", choices.First(c => c.Mode == v.Choice).Text);
         if (!combo) return;
-        foreach (var (text, mode) in ModChoices)
+        foreach (var (text, mode) in choices)
             if (ImGui.Selectable(text, mode == v.Choice)) updater.Choose(v.Folder, mode);
     }
 
@@ -102,18 +103,20 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
     {
         var s = updater.Settings;
         using var id = ImRaii.PushId("Hebe");
-        if (s.SourceName.Length == 0) { Wrapped(s.Status); return; }   // the settings aren't loaded, so there is nothing to choose
-        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12);
-        using (var combo = ImRaii.Combo($"{s.SourceName} mods", s.Mode == UpdateMode.Automatic ? "Automatic" : "Notify only"))
-            if (combo)
-            {
-                if (ImGui.Selectable("Automatic", s.Mode == UpdateMode.Automatic)) updater.ChooseForSource(UpdateMode.Automatic);
-                if (ImGui.Selectable("Notify only", s.Mode == UpdateMode.NotifyOnly)) updater.ChooseForSource(UpdateMode.NotifyOnly);
-            }
+        if (s.Sites.Count == 0) { Wrapped(s.Status); return; }   // the settings aren't loaded, so there is nothing to choose
+        foreach (var site in s.Sites)
+        {
+            using var one = ImRaii.PushId(site.Id);
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12);
+            using var combo = ImRaii.Combo($"{site.Name} mods", site.Mode == UpdateMode.Automatic ? "Automatic" : "Notify only");
+            if (!combo) continue;
+            if (ImGui.Selectable("Automatic", site.Mode == UpdateMode.Automatic)) updater.ChooseForSource(site.Id, UpdateMode.Automatic);
+            if (ImGui.Selectable("Notify only", site.Mode == UpdateMode.NotifyOnly)) updater.ChooseForSource(site.Id, UpdateMode.NotifyOnly);
+        }
         Wrapped("An update replaces the mod's folder, so changes you made to its files are lost. Your options stay.");
         bool show = s.ShowPictures;
-        if (ImGui.Checkbox("Show pictures from solona.art", ref show)) updater.ShowPictures(show);
-        if (ImGui.IsItemHovered()) Tip("Opening a mod's page asks solona.art for its picture, once for each picture.");
+        if (ImGui.Checkbox(s.PicturesLabel, ref show)) updater.ShowPictures(show);
+        if (ImGui.IsItemHovered()) Tip(s.PicturesTip);
         using (ImRaii.Disabled(!s.CanCheck))
             if (ImGui.Button("Check now")) updater.CheckNow();
         ImGui.SameLine();

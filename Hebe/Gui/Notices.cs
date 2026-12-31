@@ -11,8 +11,8 @@ public sealed class Notices(INotificationManager manager, Guarded guard, Action<
     public void Updated(IReadOnlyList<(string Folder, string Name)> mods) =>
         Show(mods.Count == 1 ? "Mod updated" : $"{mods.Count} mods updated", NoticeText.Names(mods) + "\nYou'll see it after a redraw or a zone change.", NotificationType.Success, mods[0].Folder);
 
-    public void Moved(IReadOnlyList<(string Folder, string Name)> mods) =>
-        Show(NoticeText.MovedTitle(mods.Count), NoticeText.Moved(mods), NotificationType.Success, mods[0].Folder);
+    public void Moved(string site, IReadOnlyList<(string Folder, string Name)> mods) =>
+        Show(NoticeText.MovedTitle(site, mods.Count), NoticeText.Moved(mods), NotificationType.Success, mods[0].Folder);
 
     public void Available(IReadOnlyList<(string Folder, string Name)> mods) =>
         Show(mods.Count == 1 ? "Mod update available" : $"{mods.Count} mod updates available", NoticeText.Names(mods), NotificationType.Info, mods[0].Folder);
