@@ -26,7 +26,8 @@ public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureP
         if (look.Kind == PictureKind.None) return;
         if (look.Kind == PictureKind.Ask)
         {
-            using var own = ImRaii.PushId(p.Src);   // a click held while the selection changes must not count for the next mod
+            // a click held while the selection changes must not count for the next mod
+            using var own = ImRaii.PushId(p.Src);
             if (ImGui.Button("Show preview (NSFW)")) pictures.Reveal(p);
             return;
         }

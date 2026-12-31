@@ -23,7 +23,8 @@ gives its own mods. Penumbra keeps an `Image` with a mod but never shows it.
 
 - solona.art can see that a picture was asked for, once for each picture and player. Nothing says who asks.
 - A picture fetched during a site deploy could be the old one under the new name. It stays until the next picture.
-- A mod marked NSFW later can show for up to 4 hours, until the next check.
+- A mod marked NSFW later, or given an NSFW picture, can show for up to 4 hours, until the next check: the site answers an old address
+  with the current picture.
 - The folder grows to the size of the catalogue at most, about 18 MB today.
 
 ## Rejected
