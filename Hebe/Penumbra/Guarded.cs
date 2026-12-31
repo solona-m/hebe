@@ -22,4 +22,5 @@ public sealed class Guarded(Action<string, Exception> log, Func<DateTime> now)
     public Action Wrap(string what, Action action) => () => Run(what, action);
     public Action<T> Wrap<T>(string what, Action<T> action) => a => Run(what, () => action(a));
     public Action<T1, T2> Wrap<T1, T2>(string what, Action<T1, T2> action) => (a, b) => Run(what, () => action(a, b));
+    public Action<T1, T2, T3> Wrap<T1, T2, T3>(string what, Action<T1, T2, T3> action) => (a, b, c) => Run(what, () => action(a, b, c));
 }

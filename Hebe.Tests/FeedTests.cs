@@ -53,6 +53,18 @@ public class FeedTests
     public void BadFeed_IsRefusedWhole(string text) =>
         Assert.Throws<InvalidDataException>(() => SolonaFeed.Parse(Encoding.UTF8.GetBytes(text)));
 
+    [Fact] // [AC-hebe-previews-9] first run against the reader that knew no pictures
+    public void UnknownFields_AreIgnored()
+    {
+        var mod = Mod("iris");
+        mod["picture"] = new JsonObject { ["src"] = "img/iris/0-480.jpg?v=7773b117", ["width"] = 480, ["height"] = 270, ["nsfw"] = false };
+        mod["later"] = new JsonObject { ["list"] = new JsonArray(1, "two", new JsonObject()), ["size"] = "none" };
+        var feed = Feed(mod);
+        feed["later"] = new JsonArray(new JsonObject { ["slug"] = 5 });
+        var found = Assert.IsType<MatchResult.Found>(Parse(feed).Match(Installed("https://solona.art/mods/iris/"), null));
+        Assert.Equal(("iris", "1.2.0", Sha1, 1000L), (found.Offer.Key, found.Offer.Version, found.Offer.Sha256, found.Offer.Size));
+    }
+
     [Fact] // [EDGE-hebe-core-3]
     public void BadEntry_IsSkippedAlone()
     {
@@ -143,7 +155,12 @@ public class FeedTests
         SolonaFeed Of(int count)
         {
             var mods = new JsonArray();
-            for (int i = 0; i < count; i++) mods.Add(Mod($"m-{i}", $"M {i}", $"M {i} - by Solona"));
+            for (int i = 0; i < count; i++)
+            {
+                var mod = Mod($"m-{i}", $"M {i}", $"M {i} - by Solona");
+                mod["picture"] = PictureTests.Json($"img/m-{i}/0-480.jpg?v=0123abcd");
+                mods.Add(mod);
+            }
             var root = new JsonObject { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = mods, ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
             return SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
         }

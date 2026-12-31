@@ -17,7 +17,7 @@ public sealed partial class SolonaFeed
 {
     public const int MaxBytes = 4 * 1024 * 1024;
 
-    private sealed record Entry(string Slug, string Name, string PackName, string Author, string Version, long Size, string Sha256, bool Auto);
+    private sealed record Entry(string Slug, string Name, string PackName, string Author, string Version, long Size, string Sha256, bool Auto, Picture? Picture = null);
 
     private readonly string download;
     private readonly Dictionary<string, Entry> mods = new(StringComparer.Ordinal);
@@ -86,11 +86,20 @@ public sealed partial class SolonaFeed
     private static string HiddenId(string slug) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"https://solona.art/mods/{slug}/")));
 
     private static Offer Make(Entry e, string downloadSlug) =>
-        new(e.Slug, downloadSlug, e.Name, e.Author, e.Version, e.Size, e.Sha256, e.Auto, $"https://solona.art/mods/{e.Slug}/");
+        new(e.Slug, downloadSlug, e.Name, e.Author, e.Version, e.Size, e.Sha256, e.Auto, $"https://solona.art/mods/{e.Slug}/") { Picture = e.Picture };
 
     private static Entry? Read(JsonElement e, string slug) =>
         Text(e, "name", 200) is { Length: > 0 } name && Text(e, "packName", 200) is { } pack && Text(e, "author", 200) is { } author && ReadHidden(e) is { } rest
-            ? rest with { Slug = slug, Name = name, PackName = pack, Author = author } : null;
+            ? rest with { Slug = slug, Name = name, PackName = pack, Author = author, Picture = ReadPicture(e, slug) } : null;
+
+    /// <summary>A bad picture costs the picture only. Without a clear NSFW flag there is none.</summary>
+    private static Picture? ReadPicture(JsonElement e, string slug) =>
+        e.TryGetProperty("picture", out var p) && Text(p, "src", 200) is { } src && Number(p, "width") is { } width && Number(p, "height") is { } height
+        && p.TryGetProperty("nsfw", out var nsfw) && nsfw.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? Picture.Of(slug, src, width, height, nsfw.GetBoolean()) : null;
+
+    private static int? Number(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : null;
 
     private static Entry? ReadHidden(JsonElement e) =>
         Text(e, "version", 32) is { } version && e.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out long bytes) && bytes > 0

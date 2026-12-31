@@ -33,6 +33,9 @@ public class UpdaterTests
         public readonly Notices Notices = new();
         public Updater Updater = null!;
         public ModSwap Swap = null!;
+        public Pictures Pictures = null!;
+        /// <summary>By address, as the feed gives it.</summary>
+        public readonly Dictionary<string, byte[]> Images = [];
         public DateTime Now = new(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         public string? NotNow;
         public bool FeedDown, LoggedIn = true;
@@ -66,6 +69,8 @@ public class UpdaterTests
                 ok.Headers.ETag = new(tag);
                 return ok;
             }
+            if (r.RequestUri.AbsolutePath.StartsWith("/img/"))
+                return Images.TryGetValue(r.RequestUri.PathAndQuery[1..], out var image) ? FakeHttp.Bytes(image) : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             DuringDownload?.Invoke();
             return Packs.TryGetValue(r.RequestUri.Segments[^1], out var pack) ? FakeHttp.Bytes(pack) : new HttpResponseMessage(HttpStatusCode.NotFound);
         }
@@ -80,6 +85,23 @@ public class UpdaterTests
             return this;
         }
 
+        /// <summary>Gives the mod a new picture on the site; its pack stays as it is.</summary>
+        public Site Picture(string slug, string version, byte id = 0, bool nsfw = false)
+        {
+            string src = $"img/{slug}/0-480.jpg?v={version}";
+            Images[src] = PictureTests.Jpeg(id: id);
+            Feed["mods"]!.AsArray().Single(m => m!["slug"]!.GetValue<string>() == slug)!["picture"] = PictureTests.Json(src, nsfw);
+            return this;
+        }
+
+        /// <summary>The mod's page stays open for a second: what the panel would show, by way of the view.</summary>
+        public PictureLook OpenPage(string folder = Iris)
+        {
+            PictureLook look = default;
+            for (int i = 0; i < 10; i++) { look = View(folder)?.Picture is { } p ? Pictures.Look(p) : default; Run(0.25); }
+            return look;
+        }
+
         public Site Install(PackBuilder pack, string? folder = null)
         {
             folder ??= pack.Name;
@@ -92,7 +114,9 @@ public class UpdaterTests
         {
             var journal = new SwapJournal(Temp[@"config\journal.json"]);
             Swap = new ModSwap(Sim, journal, () => Now, Log.Add, _ => { });
-            IUpdateSource source = new SolonaArtSource(new HttpFetcher(Http));
+            var http = new HttpFetcher(Http);
+            Pictures = new Pictures(http, Temp[@"config\pictures"], () => Now, Background, Log.Add);
+            IUpdateSource source = new SolonaArtSource(http);
             if (OtherDefault is { } d) source = new OtherSource(source, d);
             Updater = new Updater(Sim, source, Config, ConfigFile, Swap, Notices,
                                   new UpdaterEnvironment(() => Now, Background, () => LoggedIn, () => NotNow, _ => Free, Log.Add));
@@ -105,9 +129,10 @@ public class UpdaterTests
         public Site Later(TimeSpan t) { Now += t; return Run(); }
         public string VersionOf(string folder = Iris) => PackMeta.OfFolder(Path.Combine(Mods, folder))!.Version;
         public ModView? View(string folder = Iris) => Updater.ViewOf(folder);
+        public int ImagesAsked => Http.Addresses.Count(a => a.Contains("/img/"));
         public int Downloads => Http.Addresses.Count(a => a.Contains("/dl/"));
-        public Site Restart() { Updater.Dispose(); Sim = Sim.Restart(); Config = Configuration.Load(ConfigFile, ["solona.art"], _ => { }); Http.Requests.Clear(); return Begin(); }
-        public void Dispose() { Updater?.Dispose(); Sim.LetGo(); Temp.Dispose(); }
+        public Site Restart() { Updater.Dispose(); Pictures.Dispose(); Sim = Sim.Restart(); Config = Configuration.Load(ConfigFile, ["solona.art"], _ => { }); Http.Requests.Clear(); return Begin(); }
+        public void Dispose() { Updater?.Dispose(); Pictures?.Dispose(); Sim.LetGo(); Temp.Dispose(); }
     }
 
     private sealed class OtherSource(IUpdateSource real, UpdateMode mode) : IUpdateSource
@@ -521,6 +546,117 @@ public class UpdaterTests
         Assert.Equal(0, s.Downloads);
         Assert.Equal(UpdateMode.NotifyOnly, s.Updater.Settings.Mode);
         Assert.Equal("{ half a fi", File.ReadAllText(s.ConfigFile + ".bad"));
+    }
+
+    [Fact] // [EDGE-hebe-previews-16]
+    public void UnreadableSettings_HidePictures()
+    {
+        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1());
+        Directory.CreateDirectory(Path.GetDirectoryName(s.ConfigFile)!);
+        File.WriteAllText(s.ConfigFile, "{ half a fi");
+        s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
+        s.Begin().Run();
+        Assert.False(s.Updater.Settings.ShowPictures);
+        Assert.Null(s.View()!.Picture);
+        s.Updater.ShowPictures(true);
+        s.Run(1);
+        Assert.Equal(PictureKind.Ready, s.OpenPage().Kind);
+    }
+
+    [Fact] // [AC-hebe-previews-1] [AC-hebe-previews-8]
+    public void Pictures_ShowOnThePage_AndStayInHebesFolder()
+    {
+        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd", 7).Install(V1()).Begin().Run();
+        string[] Tree() => Directory.EnumerateFiles(s.Mods, "*", SearchOption.AllDirectories).Order().Select(f => $"{f} {PackBuilder.Sha(File.ReadAllBytes(f))} {File.GetLastWriteTimeUtc(f):O}").ToArray();
+        var before = Tree();
+        Assert.True(s.Updater.Settings.ShowPictures);   // unless told otherwise
+        var look = s.OpenPage();
+        Assert.Equal(PictureKind.Ready, look.Kind);
+        Assert.Equal(PictureTests.Jpeg(id: 7), File.ReadAllBytes(look.Path!));
+        Assert.StartsWith(s.Temp[@"config\pictures"], look.Path);
+        Assert.Equal(before, Tree());
+        Assert.Empty(Directory.EnumerateDirectories(s.Mods, ".hebe"));
+    }
+
+    [Fact] // [AC-hebe-previews-2]
+    public void NewPicture_ShowsAfterTheNextCheck()
+    {
+        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1()).Begin().Run();
+        s.OpenPage();
+        s.Picture("iris", "89abcdef", 9);
+        s.Run();
+        Assert.EndsWith("iris.0123abcd.jpg", s.OpenPage().Path);
+        s.Later(Updater.CheckEvery);
+        Assert.Equal(PictureTests.Jpeg(id: 9), File.ReadAllBytes(s.OpenPage().Path!));
+        Assert.Equal("iris.89abcdef.jpg", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(s.Temp[@"config\pictures"]))));
+        Assert.Equal(0, s.Downloads);
+    }
+
+    [Fact] // [EDGE-hebe-previews-22] the same picture, marked NSFW later
+    public void MarkedNsfwLater_AsksAfterTheNextCheck()
+    {
+        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1()).Begin().Run();
+        Assert.Equal(PictureKind.Ready, s.OpenPage().Kind);
+        s.Picture("iris", "0123abcd", nsfw: true).Later(Updater.CheckEvery);
+        Assert.Equal(new PictureLook(PictureKind.Ask), s.OpenPage());
+    }
+
+    [Fact] // [AC-hebe-previews-6]
+    public void PicturesOff_NothingOnThePage_NothingAsked()
+    {
+        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1()).Begin().Run();
+        s.Updater.ShowPictures(false);
+        s.Run(1);
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.False(s.Updater.Settings.ShowPictures);
+            Assert.NotNull(s.View());
+            Assert.Null(s.View()!.Picture);
+            Assert.Equal(PictureKind.None, s.OpenPage().Kind);
+            Assert.Equal(0, s.ImagesAsked);
+            s.Restart().Run();
+        }
+        s.Updater.ShowPictures(true);
+        s.Run(1);
+        Assert.Equal(PictureKind.Ready, s.OpenPage().Kind);
+    }
+
+    [Fact] // [AC-hebe-previews-7]
+    public void HeliosphereMod_HasNoPicture()
+    {
+        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1(), "hs-Iris-1.0.0-abc").Begin().Run();
+        Assert.Equal(PictureKind.None, s.OpenPage("hs-Iris-1.0.0-abc").Kind);
+        Assert.Equal(0, s.ImagesAsked);
+    }
+
+    [Fact] // [AC-hebe-previews-9]
+    public void FeedWithoutPictures_StillUpdates()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V1()).Begin().Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+        Assert.Equal(PictureKind.None, s.OpenPage().Kind);
+    }
+
+    [Fact] // [AC-hebe-previews-10]
+    public void FailedPicture_LeavesUpdatesAlone()
+    {
+        using var s = new Site { NotNow = "in combat" }.Publish("iris", V2()).Picture("iris", "0123abcd").Install(V1());
+        s.Images.Clear();
+        s.Begin().Run();
+        Assert.Equal(PictureKind.None, s.OpenPage().Kind);
+        Assert.Equal(1, s.ImagesAsked);
+        s.NotNow = null;
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf());
+    }
+
+    [Fact] // [EDGE-hebe-previews-21]
+    public void RenamedMod_ShowsTheCurrentPicture()
+    {
+        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1(site: "https://solona.art/mods/old-iris/"));
+        s.Feed["renames"]!["old-iris"] = "iris";
+        s.Begin().Run();
+        Assert.EndsWith("iris.0123abcd.jpg", s.OpenPage().Path);
     }
 
     [Fact] // [EDGE-hebe-core-34]

@@ -36,11 +36,14 @@ public sealed class Configuration
     /// <summary>By Penumbra's folder name.</summary>
     public Dictionary<string, ModRecord> Mods { get; set; } = [];
 
+    /// <summary>Said this way round because a value left at its default isn't written.</summary>
+    public bool HidePictures { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault, Converters = { new JsonStringEnumConverter() } };
 
     /// <summary>
     /// A missing file is a fresh install, so the sources' defaults apply. One that can't be read is kept as .bad and the
-    /// sources only notify: the player may have turned automatic updates off in it.
+    /// sources only notify: the player may have turned automatic updates off in it. Pictures stay hidden for the same reason.
     /// </summary>
     public static Configuration Load(string file, IEnumerable<string> sources, Action<string> log)
     {
@@ -58,7 +61,7 @@ public sealed class Configuration
             log($"Hebe's settings can't be read, so updates only notify until you choose again. {e.Message}");
             try { File.Copy(file, file + ".bad", true); }
             catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
-            return new Configuration { SourceModes = sources.ToDictionary(s => s, _ => UpdateMode.NotifyOnly) };
+            return new Configuration { SourceModes = sources.ToDictionary(s => s, _ => UpdateMode.NotifyOnly), HidePictures = true };
         }
     }
 

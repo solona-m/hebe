@@ -1,19 +1,46 @@
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+using Dalamud.Plugin.Services;
 using Hebe.Sources;
 using Hebe.Updates;
 
 namespace Hebe.Gui;
 
 /// <summary>
-/// What Hebe draws inside Penumbra: a line on a mod's page and a section in the settings. It only shows finished views
+/// What Hebe draws inside Penumbra: a picture and a line on a mod's page, and a section in the settings. It only shows finished views
 /// and queues clicks, so it never waits for a file, the network or Penumbra. Every scope closes itself, also after an
 /// error, and the "Hebe" ID keeps its buttons apart from other plugins'.
 /// </summary>
-public sealed class PenumbraPanels(Updater updater, Action<string> openPage, Action<string> openMod)
+public sealed class PenumbraPanels(Updater updater, Pictures pictures, ITextureProvider textures, Action<string> openPage, Action<string> openMod)
 {
     private static readonly (string Text, UpdateMode? Mode)[] ModChoices =
         [("Use the setting for solona.art mods", null), ("Automatic", UpdateMode.Automatic), ("Notify only", UpdateMode.NotifyOnly), ("Never", UpdateMode.Never)];
+
+    /// <summary>Above the tabs. Dalamud loads the file off the game thread, and lets the texture go once it isn't drawn.</summary>
+    public void DrawPicture(string folder)
+    {
+        if (updater.ViewOf(folder)?.Picture is not { } p) return;
+        using var id = ImRaii.PushId("Hebe");
+        var look = pictures.Look(p);
+        if (look.Kind == PictureKind.None) return;
+        if (look.Kind == PictureKind.Ask)
+        {
+            // a click held while the selection changes must not count for the next mod
+            using var own = ImRaii.PushId(p.Src);
+            if (ImGui.Button("Show preview (NSFW)")) pictures.Reveal(p);
+            return;
+        }
+        var (size, width) = PictureFit.Fit(look.Width, look.Height, ImGui.GetContentRegionAvail().X, ImGui.GetStyle().ScrollbarSize, ImGui.GetScrollMaxY() > 0,
+                                           ImGuiHelpers.GlobalScale, ImGui.GetTextLineHeight());
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (width - size.X) / 2));
+        if (look.Path is { } path)
+        {
+            if (textures.GetFromFileAbsolute(path).TryGetWrap(out var texture, out var error)) { ImGui.Image(texture.Handle, size); return; }
+            if (error != null) pictures.Broken(p);
+        }
+        ImGui.Dummy(size);
+    }
 
     public void DrawMod(string folder)
     {
@@ -67,6 +94,9 @@ public sealed class PenumbraPanels(Updater updater, Action<string> openPage, Act
                 if (ImGui.Selectable("Notify only", s.Mode == UpdateMode.NotifyOnly)) updater.ChooseForSource(UpdateMode.NotifyOnly);
             }
         Wrapped("An update replaces the mod's folder, so changes you made to its files are lost. Your options stay.");
+        bool show = s.ShowPictures;
+        if (ImGui.Checkbox("Show pictures from solona.art", ref show)) updater.ShowPictures(show);
+        if (ImGui.IsItemHovered()) Tip("Opening a mod's page asks solona.art for its picture, once for each picture.");
         using (ImRaii.Disabled(!s.CanCheck))
             if (ImGui.Button("Check now")) updater.CheckNow();
         ImGui.SameLine();

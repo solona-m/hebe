@@ -46,8 +46,9 @@ public sealed class PenumbraIpc : IPenumbra, IDisposable
     public event Action<string, string>? ModMoved;
 
     /// <param name="drawMod">Draws below the enabled box of the mod with this folder.</param>
+    /// <param name="drawPicture">Draws between that mod's title and its tabs.</param>
     /// <param name="drawSettings">Draws Hebe's section in Penumbra's settings.</param>
-    public PenumbraIpc(IDalamudPluginInterface pi, Guarded guard, Action<string> log, Action<string> drawMod, Action drawSettings, Func<DateTime>? now = null)
+    public PenumbraIpc(IDalamudPluginInterface pi, Guarded guard, Action<string> log, Action<string> drawMod, Action<string> drawPicture, Action drawSettings, Func<DateTime>? now = null)
     {
         this.now = now ?? (() => DateTime.UtcNow);
         this.log = log;
@@ -77,11 +78,13 @@ public sealed class PenumbraIpc : IPenumbra, IDisposable
         Listen(pi.GetIpcSubscriber<string, object>("Penumbra.ModDeleted"), guard.Wrap<string>("ModDeleted", f => ModDeleted?.Invoke(f)));
         Listen(pi.GetIpcSubscriber<string, string, object>("Penumbra.ModMoved"), guard.Wrap<string, string>("ModMoved", (a, b) => ModMoved?.Invoke(a, b)));
         Listen(pi.GetIpcSubscriber<string, object>("Penumbra.PostEnabledDraw"), guard.Wrap("mod page", drawMod));
+        Listen(pi.GetIpcSubscriber<string, float, float, object>("Penumbra.PreSettingsTabBarDraw"), guard.Wrap<string, float, float>("mod picture", (f, _, _) => drawPicture(f)));
     }
 
     private void Listen(ICallGateSubscriber<object> gate, Action guarded) { gate.Subscribe(guarded); undo.Add(() => gate.Unsubscribe(guarded)); }
     private void Listen(ICallGateSubscriber<string, object> gate, Action<string> guarded) { gate.Subscribe(guarded); undo.Add(() => gate.Unsubscribe(guarded)); }
     private void Listen(ICallGateSubscriber<string, string, object> gate, Action<string, string> guarded) { gate.Subscribe(guarded); undo.Add(() => gate.Unsubscribe(guarded)); }
+    private void Listen(ICallGateSubscriber<string, float, float, object> gate, Action<string, float, float> guarded) { gate.Subscribe(guarded); undo.Add(() => gate.Unsubscribe(guarded)); }
 
     /// <summary>Asked again when Penumbra starts or stops, and every 5 s while it is missing.</summary>
     public bool Usable
