@@ -78,16 +78,6 @@ public partial class UpdaterTests
         return cases;
     }
 
-    private static string Show(bool update, bool reinstall, bool move, bool author, bool again, bool choice, bool waiting, string text, string missing, string suggestions, string? page, string? chosen) =>
-        (text.StartsWith("Hebe: waiting") || text.StartsWith("Hebe: downloading") ? "JOB" : text) + $" |{(update ? " update" : "")}{(reinstall ? " reinstall" : "")}{(move ? " move" : "")}{(author ? " author" : "")}"
-        + $"{(again ? " again" : "")}{(choice ? " choice " + chosen : "")}{(waiting ? " tag" : "")} | {missing} | {suggestions} | {page}";
-
-    private static string Show(Old.ModView? v) => v == null ? "nothing" : Show(v.CanUpdate, v.CanReinstall, v.CanMove, v.AsksAuthor, v.CanAskAgain, v.HasChoice, v.UpdateWaiting, v.Text,
-        string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => o.Key + " " + o.Version)), v.Page, v.Choice?.ToString());
-
-    private static string Show(ModView? v) => v == null ? "nothing" : Show(v.CanUpdate, v.CanReinstall, v.CanMove, v.AsksAuthor, v.CanAskAgain, v.HasChoice, v.UpdateWaiting, v.Text,
-        string.Join(",", v.Missing.Select(m => m.Group + ":" + m.Option)), string.Join(",", v.Suggestions.Select(o => o.Key + " " + o.Version)), v.Page, v.Choice?.ToString());
-
     [Trait("Speed", "Slow")]
     [Theory] // [AC-sources-6] [EDGE-sources-43] [EDGE-sources-44]
     [InlineData(null)]
@@ -140,7 +130,7 @@ public partial class UpdaterTests
             {
                 bool job = jobs.Any(j => j.Mod.Folder == mod.Folder);
                 var facts = rule.Facts(mod, job ? new Old.JobProgress("waiting for its turn", false, false) : null);
-                string old = $"{Show(Old.ModViews.Of(facts, "solona.art"))} | {Old.ModViews.PictureOf(mod, facts.Match, facts.Record)?.Src}", now = $"{Show(s.View(mod.Folder))} | {Address(s, mod.Folder)}";
+                string old = $"{Same.Show(Old.ModViews.Of(facts, "solona.art"))} | {Old.ModViews.PictureOf(mod, facts.Match, facts.Record)?.Src}", now = $"{Same.Show(s.View(mod.Folder))} | {Address(s, mod.Folder)}";
                 if (old != now) wrong.Add($"{mod.Folder}:\n  old {old}\n  new {now}");
                 var (was, known) = (before.Mods.GetValueOrDefault(mod.Folder), s.Config.Mods.GetValueOrDefault(mod.Folder));
                 if ((was?.BaselineSha, was?.BaselineKey) != (known?.BaselineSha, known?.BaselineKey)) wrong.Add($"{mod.Folder}: remembers {known?.BaselineKey} {known?.BaselineSha}, not {was?.BaselineKey} {was?.BaselineSha}");

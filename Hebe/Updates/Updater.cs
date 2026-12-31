@@ -59,7 +59,7 @@ public sealed class Updater : IDisposable
     private readonly List<Job> jobs = [];
     private readonly Dictionary<string, UpdateProblem> problems = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> notBefore = new(StringComparer.Ordinal);
-    private readonly HashSet<(string, string)> announced = [];
+    private readonly HashSet<(string, string, string)> announced = [];
     private readonly List<(string, string)> updated = [], moved = [];
     private readonly DateTime started;
     private Configuration config => store.Current;
@@ -277,48 +277,33 @@ public sealed class Updater : IDisposable
 
     // ---- deciding
 
+    private Decision Of(InstalledMod mod) => UpdateRules.Decide(new RuleInput(
+        mod, source.Match(mod, store.Mod(mod.Folder)?.ConfirmedKey), store.Mod(mod.Folder), CopyRecord(mod), Modes, jobs.Exists(j => j.Mod.Folder == mod.Folder), env.Now()));
+
+    private HeliosphereRecord? CopyRecord(InstalledMod mod) => mod.Heliosphere is { } copy ? config.Heliosphere.GetValueOrDefault(copy.Id) : null;
+
+    private UpdateMode ModeOf(IUpdateSource site) => config.SourceModes.TryGetValue(site.Id, out var m) && m != UpdateMode.Never ? m : site.DefaultMode;
+    private Dictionary<string, UpdateMode> Modes => new() { [source.Id] = ModeOf(source) };
+
     private void Decide(IEnumerable<InstalledMod> which)
     {
         var news = new List<(string, string)>();
         foreach (var mod in which.ToList())
         {
-            config.Mods.TryGetValue(mod.Folder, out var known);
-            if (known?.Refused == true) continue;
-            if (mod.Heliosphere is { } copy) { DecideMove(mod, copy); continue; }
-            var match = source.Match(mod, known?.ConfirmedKey);
-            // a copy still to be asked about is remembered too, so a new pack with the same version is noticed there as well
-            var offer = match switch { MatchResult.Found f => f.Offer, MatchResult.Suggest { Offers: [var only] } => only, _ => null };
-            if (offer is not { Auto: true }) continue;
-            bool newer = IsNewer(mod, offer);
-            if (Baseline(known, offer) == null) { known = store.Edit(mod.Folder, offer.Source); (known.BaselineSha, known.BaselineKey) = (offer.Sha256, offer.Key); }
-            if (!newer || match is not MatchResult.Found || (UpdateRules.AsksAuthor(mod.Author, offer) && known?.AuthorAccepted != true)) continue;
-            var mode = ModeOf(mod);
-            if (mode == UpdateMode.Automatic) Enqueue(mod, offer, false);
-            else if (mode == UpdateMode.NotifyOnly && announced.Add((mod.Folder, offer.Sha256))) news.Add((mod.Folder, ModViews.Shown(offer, mod)));
+            var d = Of(mod);
+            if (d.Drop == JobDrop.All) Drop(mod.Folder);
+            else if (d.Drop == JobDrop.Unasked) DropUnasked(j => j.Mod.Folder == mod.Folder);
+            if (d.Remember)
+            {
+                var r = store.Edit(mod.Folder, d.Offer!.Source);
+                (r.BaselineSha, r.BaselineKey) = (d.Offer.Sha256, d.Offer.Key);
+            }
+            if (d.StartsByItself) Enqueue(mod, d.Offer!, false);
+            else if (d.Announces && announced.Add((mod.Folder, d.Offer!.Source, d.Offer.Sha256))) news.Add((mod.Folder, ModViews.Shown(d.Offer, mod)));
         }
         if (news.Count > 0) notices.Available(news);
         viewsWanted = true;
     }
-
-    /// <summary>
-    /// A copy from Heliosphere moves by itself only while everything speaks for it. Nothing is said under "Notify only":
-    /// Heliosphere keeps the copy up to date, so its page is enough.
-    /// </summary>
-    private void DecideMove(InstalledMod mod, HeliosphereCopy copy)
-    {
-        var offer = MoveOffer(mod);
-        if (offer == null) { Drop(mod.Folder); return; }
-        if (offer.AskBeforeMove || ModeOf(mod) != UpdateMode.Automatic) { DropUnasked(j => j.Mod.Folder == mod.Folder); return; }
-        // a second folder of a mod that has just moved keeps its place in the batch
-        if ((config.Heliosphere.TryGetValue(copy.Id, out var r) && r.Moved && !jobs.Any(j => j.Mod.Folder == mod.Folder)) || Held(copy, offer) != null) return;
-        Enqueue(mod, offer, false);
-    }
-
-    /// <summary>The site's pack for a copy, unless it is older or Hebe can't install it.</summary>
-    private Offer? MoveOffer(InstalledMod mod) => source.Match(mod, null) is MatchResult.Found { Offer: { Auto: true } offer } && UpdateRules.CanMove(mod, offer) ? offer : null;
-
-    private HeldMove? Held(HeliosphereCopy copy, Offer offer) =>
-        config.Heliosphere.TryGetValue(copy.Id, out var r) && r.Held.TryGetValue(copy.MarkerSha, out var h) && h.Pack == offer.Sha256 ? h : null;
 
     private void Hold(Job job, IReadOnlyList<LostChoice> missing)
     {
@@ -330,25 +315,6 @@ public sealed class Updater : IDisposable
         Remove(job);
     }
 
-    private bool IsNewer(InstalledMod mod, Offer offer)
-    {
-        if (mod.Heliosphere != null) return UpdateRules.CanMove(mod, offer);
-        config.Mods.TryGetValue(mod.Folder, out var r);
-        return UpdateRules.IsNewer(mod.Version, offer, Baseline(r, offer), r?.InstalledSha);
-    }
-
-    /// <summary>A hash remembered for another of the source's mods says nothing about this one.</summary>
-    private static string? Baseline(ModRecord? r, Offer offer) => r?.BaselineKey == null || r.BaselineKey == offer.Key ? r?.BaselineSha : null;
-
-    private UpdateMode ModeOf(InstalledMod mod) => UpdateRules.Effective(ChoiceOf(mod.Folder, mod.Heliosphere?.Id), SourceMode, source.DefaultMode);
-    /// <summary>A copy's choice is kept by its ID; one made before Heliosphere took the folder over still counts until then.</summary>
-    private UpdateMode? ChoiceOf(string folder, string? id) =>
-        (id != null && config.Heliosphere.TryGetValue(id, out var c) ? c.Choice : null) ?? (config.Mods.TryGetValue(folder, out var r) ? r.Choice : null);
-    private UpdateMode? SourceMode => config.SourceModes.TryGetValue(source.Id, out var m) && m != UpdateMode.Never ? m : null;
-
-    private bool TriedToday(string folder, Offer offer) =>
-        config.Mods.TryGetValue(folder, out var r) && r.TriedSha == offer.Sha256 && r.TriedAt is { } at && env.Now() - at < Day && env.Now() >= at;
-
     private void Ask(string folder, IReadOnlyList<LostChoice>? agreed = null)
     {
         if (jobs.Find(j => j.Mod.Folder == folder) is { } job)
@@ -358,24 +324,15 @@ public sealed class Updater : IDisposable
             if (job.Skippable) job.NextTry = default;
             return;
         }
-        if (!mods.TryGetValue(folder, out var mod)) return;
-        config.Mods.TryGetValue(folder, out var r);
-        if (mod.Heliosphere != null)
-        {
-            if (r?.Refused != true && ModeOf(mod) != UpdateMode.Never && MoveOffer(mod) is { } own) Enqueue(mod, own, true, agreed);
-            return;
-        }
-        if (r?.Refused == true || source.Match(mod, r?.ConfirmedKey) is not MatchResult.Found { Offer: { Auto: true } offer }) return;
-        if (UpdateRules.AsksAuthor(mod.Author, offer) && r?.AuthorAccepted != true) return;
-        Enqueue(mod, offer, true);
+        if (mods.TryGetValue(folder, out var mod) && Of(mod) is { MayStart: true, Offer: { } offer }) Enqueue(mod, offer, true, agreed);
     }
 
     private void Enqueue(InstalledMod mod, Offer offer, bool asked, IReadOnlyList<LostChoice>? agreed = null)
     {
-        if (TriedToday(mod.Folder, offer) || (!asked && notBefore.TryGetValue(mod.Folder, out var t) && env.Now() < t)) return;
+        if (!asked && notBefore.TryGetValue(mod.Folder, out var t) && env.Now() < t) return;
         if (jobs.Find(j => j.Mod.Folder == mod.Folder) is { } job)
         {
-            if (job.Offer.Sha256 == offer.Sha256 || job.Stage == Stage.Swapping) return;
+            if ((job.Offer.Sha256 == offer.Sha256 && job.Offer.Source == offer.Source) || job.Stage == Stage.Swapping) return;
             asked |= job.Asked;
             agreed ??= job.Agreed;
             Remove(job);   // a newer pack came out meanwhile
@@ -514,7 +471,7 @@ public sealed class Updater : IDisposable
         (r.BaselineSha, r.InstalledSha, r.TriedSha, r.TriedAt, r.WaitingSince) = (sha, sha, null, null, null);
         if (done.HeliosphereId is { } id)
         {
-            r.Choice = ChoiceOf(folder, id);
+            r.Choice = UpdateRules.ChoiceOf(r, config.Heliosphere.GetValueOrDefault(id));
             r.BaselineKey = done.Key ?? job?.Offer.Key;   // not of whatever was in this folder before
             var copy = store.EditCopy(id);
             copy.Moved = true;
@@ -613,21 +570,13 @@ public sealed class Updater : IDisposable
         var shown = new Dictionary<string, Picture>(StringComparer.OrdinalIgnoreCase);
         foreach (var mod in mods.Values)
         {
-            config.Mods.TryGetValue(mod.Folder, out var r);
-            var match = source.Match(mod, r?.ConfirmedKey);
-            var offer = (match as MatchResult.Found)?.Offer;
-            bool newer = match switch { MatchResult.Found f => IsNewer(mod, f.Offer), MatchResult.Suggest s => s.Offers.Any(o => IsNewer(mod, o)), _ => false };
-            var facts = new ModFacts(mod, match, r, newer, offer != null && TriedToday(mod.Folder, offer), problems.TryGetValue(mod.Folder, out var p) ? p : null, Progress(mod.Folder));
-            if (mod.Heliosphere is { } copy)
-                facts = facts with
-                {
-                    Copy = config.Heliosphere.GetValueOrDefault(copy.Id), Choice = ChoiceOf(mod.Folder, copy.Id), Mode = ModeOf(mod), Held = offer == null ? null : Held(copy, offer),
-                };
-            if (ModViews.Of(facts, source.DisplayName) is { } v) next[mod.Folder] = v;
-            if (!config.HidePictures && ModViews.PictureOf(mod, match, r) is { } picture) shown[mod.Folder] = picture;
+            var d = Of(mod);
+            UpdateProblem? problem = problems.TryGetValue(mod.Folder, out var p) ? p : null;
+            if (ModViews.Of(mod, d, problem, Progress(mod.Folder), source.DisplayName) is { } v) next[mod.Folder] = v;
+            if (!config.HidePictures && d.Picture is { } picture) shown[mod.Folder] = picture;
         }
         (views, pictures) = (next, shown);
-        settings = new SettingsView(source.DisplayName, SourceMode ?? source.DefaultMode, checking ? "Checking…" : status,
+        settings = new SettingsView(source.DisplayName, ModeOf(source), checking ? "Checking…" : status,
                                     !checking && (lastAttempt is not { } l || env.Now() - l >= Minute),
                                     next.Values.Where(v => v.NeedsAnswer).Select(v => (v.Folder, v.Name)).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList()) { ShowPictures = !config.HidePictures };
     }

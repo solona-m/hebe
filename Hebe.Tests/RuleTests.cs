@@ -72,12 +72,17 @@ public class RuleTests
     [Fact] // [AC-hebe-core-10]
     public void HiddenEntry_NeverAsksAboutAuthor() => Assert.False(UpdateRules.AsksAuthor("Someone", Offer() with { Author = "" }));
 
-    [Fact] // [AC-hebe-core-2]
-    public void EffectiveMode_ModThenSourceThenDefault()
+    [Fact] // [AC-hebe-core-1] [AC-hebe-core-2]
+    public void ModsChoice_ThenTheSites()
     {
-        Assert.Equal(UpdateMode.Automatic, UpdateRules.Effective(null, null, UpdateMode.Automatic));
-        Assert.Equal(UpdateMode.NotifyOnly, UpdateRules.Effective(null, null, UpdateMode.NotifyOnly));
-        Assert.Equal(UpdateMode.NotifyOnly, UpdateRules.Effective(null, UpdateMode.NotifyOnly, UpdateMode.Automatic));
-        Assert.Equal(UpdateMode.Never, UpdateRules.Effective(UpdateMode.Never, UpdateMode.NotifyOnly, UpdateMode.Automatic));
+        UpdateMode Mode(UpdateMode? mod, UpdateMode site)
+        {
+            var one = new InstalledMod("m", "Iris", "Solona", "1", "");
+            return UpdateRules.Decide(new RuleInput(one, new MatchResult.Found(Offer()), new() { Choice = mod }, null, new Dictionary<string, UpdateMode> { ["solona.art"] = site }, false, default)).Mode;
+        }
+        Assert.Equal(UpdateMode.Automatic, Mode(null, UpdateMode.Automatic));
+        Assert.Equal(UpdateMode.NotifyOnly, Mode(null, UpdateMode.NotifyOnly));
+        Assert.Equal(UpdateMode.Never, Mode(UpdateMode.Never, UpdateMode.Automatic));
+        Assert.Equal(UpdateMode.Automatic, Mode(UpdateMode.Automatic, UpdateMode.NotifyOnly));
     }
 }

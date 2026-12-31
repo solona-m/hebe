@@ -23,11 +23,18 @@ public class ModViewTests
         return SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
     }
 
+    private static readonly DateTime Now = new(2037, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+    private static Decision Decide(InstalledMod mod, ModRecord? record, HeliosphereRecord? copy = null) =>
+        UpdateRules.Decide(new RuleInput(mod, Feed.Match(mod, record?.ConfirmedKey), record, copy, new Dictionary<string, UpdateMode> { ["solona.art"] = UpdateMode.Automatic }, false, Now));
+
     private static ModView? View(string site = "https://solona.art/mods/iris/", string author = "Solona", string version = "1.0.0", ModRecord? record = null,
                                  bool newer = false, bool tried = false, UpdateProblem? problem = null, JobProgress? job = null)
     {
         var mod = new InstalledMod("Iris - by Solona", "Iris - by Solona", author, version, site);
-        return ModViews.Of(new ModFacts(mod, Feed.Match(mod, record?.ConfirmedKey), record, newer, tried, problem, job), "solona.art");
+        record ??= new();
+        if (newer) record.BaselineSha = FeedTests.Sha2; else record.InstalledSha = FeedTests.Sha1;
+        if (tried) (record.TriedSha, record.TriedAt) = (FeedTests.Sha1, Now);
+        return ModViews.Of(mod, Decide(mod, record), problem, job, "solona.art");
     }
 
     private static string Buttons(ModView v) => string.Join(" ", new[] { v.CanUpdate ? "update" : "", v.CanReinstall ? "reinstall" : "", v.AsksAuthor ? "author" : "", v.CanAskAgain ? "again" : "",
@@ -96,8 +103,15 @@ public class ModViewTests
     public void Copy_PerState()
     {
         var mod = new InstalledMod("hs-iris", "[HS] Iris (Default)", "Solona", "1.0.0", "https://heliosphere.app/mod/abcd") { Heliosphere = new("id", "Iris", "1.0.0", "sha") };
-        ModView? Of(bool newer = true, UpdateMode mode = UpdateMode.Automatic, HeldMove? held = null, bool moved = false, UpdateProblem? problem = null, bool tried = false, JobProgress? job = null, ModRecord? record = null) =>
-            ModViews.Of(new ModFacts(mod, Feed.Match(mod, null), record, newer, tried, problem, job) { Copy = new() { Moved = moved }, Choice = mode, Mode = mode, Held = held }, "solona.art");
+        ModView? Of(bool newer = true, UpdateMode mode = UpdateMode.Automatic, HeldMove? held = null, bool moved = false, UpdateProblem? problem = null, bool tried = false, JobProgress? job = null, ModRecord? record = null)
+        {
+            record ??= new();
+            if (tried) (record.TriedSha, record.TriedAt) = (FeedTests.Sha1, Now);
+            var copy = new HeliosphereRecord { Moved = moved, Choice = mode };
+            if (held != null) copy.Held["sha"] = held;
+            var one = newer ? mod : mod with { Version = "3.0" };
+            return ModViews.Of(one, Decide(one, record, copy), problem, job, "solona.art");
+        }
         void Is(ModView? v, string text, bool button)
         {
             Assert.Equal(text, v!.Text);
@@ -128,7 +142,7 @@ public class ModViewTests
         Is(Of(held: missing, tried: true), "Hebe: the update didn't work today. Hebe tries again tomorrow.", false);   // no button that does nothing
         Is(Of(moved: true), "Hebe has moved this mod to solona.art before, so it leaves this copy with Heliosphere.", true);
         Assert.True(Of(record: new() { Refused = true })!.CanAskAgain);
-        Assert.Null(ModViews.PictureOf(mod, Feed.Match(mod, null), null));
+        Assert.Null(Decide(mod, null).Picture);
     }
 
     [Fact] // [AC-helio-redirect-7]
@@ -143,7 +157,7 @@ public class ModViewTests
     private static string? PictureOf(string site = "https://solona.art/mods/iris/", string name = "Iris - by Solona", string author = "Solona", ModRecord? record = null)
     {
         var mod = new InstalledMod("folder", name, author, "9.0.0", site);
-        return ModViews.PictureOf(mod, Feed.Match(mod, record?.ConfirmedKey), record)?.Slug;
+        return Decide(mod, record).Picture?.Slug;
     }
 
     [Fact] // [AC-hebe-previews-7]
@@ -169,6 +183,6 @@ public class ModViewTests
     public void UnknownMod_HasNoView_EvenWhenRefused()
     {
         var mod = new InstalledMod("Other", "Other", "Someone", "1", "https://example.com/");
-        Assert.Null(ModViews.Of(new ModFacts(mod, Feed.Match(mod, null), new() { Refused = true }, false, false, null, null), "solona.art"));
+        Assert.Null(ModViews.Of(mod, Decide(mod, new() { Refused = true }), null, null, "solona.art"));
     }
 }
