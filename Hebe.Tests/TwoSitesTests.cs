@@ -51,6 +51,26 @@ public partial class UpdaterTests
         Assert.StartsWith(status, Statuses(s)[1]);
     }
 
+    [Fact] // [AC-sources-5]
+    public void RemovedFromItsSite_StopsThoughTheOtherSuggestsIt()
+    {
+        var other = new FakeSite().Publish("iris", V2(site: ""));
+        using var s = Two(other).Publish("iris", V2()).Install(V1(site: "")).Begin().Run();
+        s.Updater.Confirm(Iris, Other, "other.site/iris");
+        s.NotNow = "you are in combat";
+        s.Updater.Update(Iris);
+        s.Run();
+        Assert.Contains("waiting", s.View()!.Text);
+        other.Mods.Clear();
+        s.Later(TimeSpan.FromMinutes(2));
+        s.Updater.CheckNow(Other); // solona.art's own check would stop it too
+        s.Run();
+        s.NotNow = null;
+        s.Run(60);
+        Assert.Equal("1.0.0", s.VersionOf());
+        Assert.NotEmpty(s.View()!.Suggestions);
+    }
+
     [Fact] // [AC-sources-2]
     public void SolonaArtDown_OtherUpdates()
     {
