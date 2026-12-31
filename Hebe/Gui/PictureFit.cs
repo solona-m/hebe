@@ -16,8 +16,8 @@ public static class PictureFit
         return (new Vector2(Math.Max(1, width * by), Math.Max(1, height * by)), room);
     }
 
-    /// <summary>Opaque, so the words read the same on every picture and theme.</summary>
-    public static readonly Vector4 TagBack = new(0.706f, 0.137f, 0.353f, 1), TagText = Vector4.One;
+    /// <summary>The purple of Hebe's jug. Opaque, so the words read the same on every picture and theme.</summary>
+    public static readonly Vector4 TagBack = new(0.424f, 0.094f, 0.424f, 1), TagText = Vector4.One;
 
     /// <summary>
     /// Where "Update available" goes, from the picture's top left: flush in the top right corner. Null when it doesn't fit whole;
