@@ -381,8 +381,14 @@ public sealed class HarnessTests : IDisposable
     {
         new PackBuilder { Name = Lamp }.Folder(Path.Combine(Mods, Lamp));
         sim.Add(Lamp);
-        File.WriteAllText(Ledger, System.Text.Json.JsonSerializer.Serialize(new { Root = @"X:\other", Mods = new[] { Lamp } }));
+        File.WriteAllText(Ledger, System.Text.Json.JsonSerializer.Serialize(new { Root = @"X:\other", Mods = new[] { Lamp }, ShowPictures = false }));
         Start();
+        Assert.True(store.Current.HidePictures);
+        Assert.Equal("not-a-qa-mod", Refusal("/click", new { action = "choose", folder = Lamp, mode = "Never" }, 403));
+        Assert.Equal("other-folder", Refusal("/qa/mod", new { folder = "Hebe QA Other", version = "1" }, 409));
+        store.Current.HidePictures = false;
+        Post("/qa/put-back", new { });
+        Assert.True(store.Current.HidePictures);   // as it was when the clicks above began a session
         Assert.Equal([Lamp], sim.Mods().Keys);
         Assert.Contains(Lamp, File.ReadAllText(Ledger));
     }

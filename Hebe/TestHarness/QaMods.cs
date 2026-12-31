@@ -26,6 +26,8 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
     /// <summary>Read by the QA sites off the game thread, so it is replaced and never changed.</summary>
     private volatile IReadOnlyList<string> mods = [];
     private Ledger ledger = new();
+    /// <summary>The ledger is about another mod folder: a mod of that name in this one isn't the harness's.</summary>
+    private bool elsewhere;
 
     public IReadOnlyList<string> Mods => mods;
     public bool Has(string folder) => mods.Contains(folder);
@@ -36,7 +38,7 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
         Directory.CreateDirectory(configFolder);
         File.WriteAllText(file + ".new", JsonSerializer.Serialize(ledger));
         File.Move(file + ".new", file, true);
-        mods = ledger.Mods.ToList();
+        mods = elsewhere ? [] : ledger.Mods.ToList();
     }
 
     /// <summary>Before the first change of a session.</summary>
@@ -59,7 +61,7 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
         string target = Target(folder);
         if (Directory.Exists(target) || File.Exists(target) || penumbra.Mods().Keys.Contains(folder, StringComparer.OrdinalIgnoreCase)) throw new Refused(409, "exists", "there is such a folder already");
         string root = Path.GetDirectoryName(target)!;
-        if (ledger.Mods.Count > 0 && ledger.Root != root) throw new Refused(409, "other-folder", "Penumbra's mod folder has changed; put back first");
+        if (ledger.Mods.Count > 0 && ledger.Root != root) throw new Refused(409, "other-folder", $"QA mods are left in {ledger.Root}; set Penumbra back to that folder and put back");
         ledger.Root = root;
         ledger.Mods.Add(folder);
         Save();
@@ -75,12 +77,13 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
         if (Leftovers) Load();
         List<string> removed = [];
         List<(string, string)> left = [];
+        elsewhere = false;
         foreach (var folder in ledger.Mods.ToList())
         {
             try
             {
                 string target = Target(folder);
-                if (ledger.Root != Path.GetDirectoryName(target)) { left.Add((folder, "in another mod folder: " + ledger.Root)); continue; }
+                if (ledger.Root != Path.GetDirectoryName(target)) { left.Add((folder, "in another mod folder: " + ledger.Root)); elsewhere = true; continue; }
                 if (penumbra.Mods().ContainsKey(folder))
                 {
                     // Penumbra keeps a deleted mod's settings
@@ -102,7 +105,12 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
         foreach (var site in sites) store.Current.SourceModes.Remove(site);
         if (ledger.ShowPictures is { } shown) store.Current.HidePictures = !shown;
         // without the save the names stay, so that the records go next time
-        if (store.SaveNow()) ledger.Mods.RemoveAll(removed.Contains); else left.Add(("hebe.json", "couldn't be saved"));
+        if (store.SaveNow())
+        {
+            ledger.Mods.RemoveAll(removed.Contains);
+            ledger.ShowPictures = null;
+        }
+        else left.Add(("hebe.json", "couldn't be saved"));
         if (left.Count == 0) { ledger = new(); mods = []; File.Delete(file); } else Save();
         Leftovers = false;
         return (removed, left);
