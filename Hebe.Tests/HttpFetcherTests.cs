@@ -92,6 +92,45 @@ public class HttpFetcherTests
         Assert.All(http.Requests, r => { Assert.False(r.Headers.Contains("Cookie")); Assert.StartsWith("Hebe/", r.Headers.UserAgent.ToString()); });
     }
 
+    [Fact] // [EDGE-hebe-previews-6] [EDGE-hebe-previews-7]
+    public async Task Get_OnlySolonaArt_AndCapped()
+    {
+        async Task<UpdateProblem?> Get(FakeHttp http, string address = "https://solona.art/img/iris/0-480.jpg?v=0123abcd")
+        {
+            using var f = new HttpFetcher(http);
+            try { Assert.Equal(Body, await f.Get(new Uri(address), 4, default)); return null; }
+            catch (UpdateException e) { return e.Problem; }
+        }
+        Assert.Null(await Get(new FakeHttp(_ => FakeHttp.Bytes(Body))));
+        Assert.Equal(UpdateProblem.UnsafeAddress, await Get(new FakeHttp(r => r.RequestUri!.Host == "solona.art" && r.RequestUri.Scheme == "https" ? FakeHttp.Redirect("https://evil.example/x") : FakeHttp.Bytes(Body))));
+        Assert.Equal(UpdateProblem.UnsafeAddress, await Get(new FakeHttp(r => r.RequestUri!.Scheme == "https" ? FakeHttp.Redirect("http://solona.art/x") : FakeHttp.Bytes(Body))));
+        Assert.Equal(UpdateProblem.UnsafeAddress, await Get(new FakeHttp(_ => FakeHttp.Bytes(Body)), "https://evil.example/x"));
+        Assert.Equal(UpdateProblem.Mismatch, await Get(new FakeHttp(_ => FakeHttp.Bytes(new byte[5]))));
+        Assert.Equal(UpdateProblem.Mismatch, await Get(new FakeHttp(_ =>
+        {
+            var unsaid = FakeHttp.Bytes(new byte[5]);
+            unsaid.Content.Headers.ContentLength = null;
+            return unsaid;
+        })));
+    }
+
+    [Fact] // [EDGE-hebe-previews-20]
+    public async Task Get_LeavesTheFeedsETag()
+    {
+        var http = new FakeHttp(r =>
+        {
+            var ok = FakeHttp.Bytes(Body);
+            ok.Headers.ETag = new(r.RequestUri!.AbsolutePath == "/updates.json" ? "\"feed\"" : "\"picture\"");
+            return ok;
+        });
+        using var f = new HttpFetcher(http);
+        await f.GetIfChanged(new Uri("https://solona.art/updates.json"), 100, default);
+        await f.Get(new Uri("https://solona.art/img/x.jpg"), 100, default);
+        await f.GetIfChanged(new Uri("https://solona.art/updates.json"), 100, default);
+        Assert.Empty(http.Requests[1].Headers.IfNoneMatch);
+        Assert.Equal("\"feed\"", Assert.Single(http.Requests[2].Headers.IfNoneMatch).Tag);
+    }
+
     private sealed class CutStream : MemoryStream
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => throw new IOException("the connection was closed");

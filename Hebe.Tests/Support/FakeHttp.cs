@@ -8,10 +8,14 @@ internal sealed class FakeHttp(Func<HttpRequestMessage, HttpResponseMessage> ans
     public List<HttpRequestMessage> Requests { get; } = [];
     public IEnumerable<string> Addresses => Requests.Select(r => r.RequestUri!.AbsoluteUri);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    /// <summary>Holds a reply back for as long as the test wants.</summary>
+    public Func<HttpRequestMessage, CancellationToken, Task>? Before;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         lock (Requests) Requests.Add(request);
-        return Task.FromResult(answer(request));
+        if (Before != null) await Before(request, ct);
+        return answer(request);
     }
 
     public static HttpResponseMessage Bytes(byte[] body) => new(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };

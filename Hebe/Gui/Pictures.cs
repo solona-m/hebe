@@ -1,0 +1,177 @@
+using Hebe.Sources;
+using Hebe.Updates;
+
+namespace Hebe.Gui;
+
+public enum PictureKind
+{
+    /// <summary>Nothing to show.</summary>
+    None,
+    /// <summary>NSFW: a button first.</summary>
+    Ask,
+    /// <summary>On its way: keep its room free.</summary>
+    Space,
+    Ready,
+}
+
+public readonly record struct PictureLook(PictureKind Kind, int Width = 0, int Height = 0, string? Path = null);
+
+/// <summary>
+/// The picture of the mod whose page is open. It is fetched once the page has been open for a moment, checked, and kept
+/// in Hebe's own folder, one file per mod. The public methods belong to the game thread and never wait; background work
+/// hands over one finished result, which counts only while its page is still open.
+/// </summary>
+public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now, Func<Func<Task>, Task> background, Action<string> log) : IDisposable
+{
+    public static readonly TimeSpan OpenFor = TimeSpan.FromSeconds(0.4), TryAgain = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan Closed = TimeSpan.FromSeconds(1);
+
+    private abstract record Result
+    {
+        public sealed record Ready(int Width, int Height, string Path) : Result;
+        public sealed record NotSaved : Result;
+        public sealed record Failed : Result;
+    }
+
+    private sealed class Load(Picture picture, DateTime opened)
+    {
+        public readonly Picture Picture = picture;
+        public readonly DateTime Opened = opened;
+        public readonly CancellationTokenSource Stop = new();
+        public bool Fetching;
+        public volatile Result? Result;
+    }
+
+    private readonly HashSet<string> revealed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTime> failed = new(StringComparer.Ordinal);
+    private Load? current;
+    private DateTime lastLook;
+    private bool disposed;
+
+    /// <summary>Every frame while the mod's page is open.</summary>
+    public PictureLook Look(Picture p)
+    {
+        if (disposed) return default;
+        // the flag can change while the picture shows, so it comes before anything already loaded
+        if (p.Nsfw && !revealed.Contains(p.Src)) { Drop(); return new PictureLook(PictureKind.Ask); }
+        var t = now();
+        if (failed.TryGetValue(p.Src, out var next))
+        {
+            if (t < next && next - t <= TryAgain) { Drop(); return default; }
+            failed.Remove(p.Src);
+        }
+        if (current?.Picture.Src != p.Src || t - lastLook > Closed)
+        {
+            Drop();
+            current = new Load(p, t);
+            Start(current, Saved);
+        }
+        lastLook = t;
+        var load = current!;
+        switch (load.Result)
+        {
+            case Result.Ready r: return new PictureLook(PictureKind.Ready, r.Width, r.Height, r.Path);
+            case Result.Failed:
+                failed[p.Src] = t + TryAgain;
+                Drop();
+                return default;
+            case Result.NotSaved when !load.Fetching && t - load.Opened >= OpenFor:
+                (load.Fetching, load.Result) = (true, null);
+                Start(load, Fetch);
+                break;
+        }
+        return new PictureLook(PictureKind.Space, p.Width, p.Height);
+    }
+
+    /// <summary>The player asked to see an NSFW picture: remembered until the plugin restarts.</summary>
+    public void Reveal(Picture p) => revealed.Add(p.Src);
+
+    /// <summary>The file passed the checks but couldn't be decoded.</summary>
+    public void Broken(Picture p)
+    {
+        if (disposed) return;
+        log($"{p.Slug}: its picture can't be shown");
+        failed[p.Src] = now() + TryAgain;
+        Drop();
+        string file = PathOf(p);
+        _ = background(() => { Delete(file); return Task.CompletedTask; });
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Drop();
+    }
+
+    private void Drop()
+    {
+        current?.Stop.Cancel();
+        current = null;
+    }
+
+    private string PathOf(Picture p) => Path.Combine(folder, p.FileName);
+
+    private void Start(Load load, Func<Picture, CancellationToken, Task<Result>> work)
+    {
+        var stop = load.Stop.Token;
+        _ = background(async () =>
+        {
+            try { load.Result = await work(load.Picture, stop).ConfigureAwait(false); }
+            catch (Exception) when (stop.IsCancellationRequested) { }
+            catch (Exception e)
+            {
+                log($"{load.Picture.Slug}: no picture: {e.Message}");
+                load.Result = new Result.Failed();
+            }
+        });
+    }
+
+    // ---- in the background
+
+    private Task<Result> Saved(Picture p, CancellationToken ct) => Task.FromResult(Check(PathOf(p)) ?? new Result.NotSaved());
+
+    private async Task<Result> Fetch(Picture p, CancellationToken ct)
+    {
+        var data = await http.Get(p.Uri, Picture.MaxBytes, ct).ConfigureAwait(false);
+        if (JpegSize.Read(data) is not var (width, height) || !Picture.Fits(width, height)) throw new InvalidDataException("not a picture Hebe can show");
+        string file = PathOf(p), fresh = Path.Combine(folder, $"{p.Slug}.{Guid.NewGuid():N}.new");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            await File.WriteAllBytesAsync(fresh, data, ct).ConfigureAwait(false);
+            File.Move(fresh, file, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Delete(fresh);
+            return Check(file) ?? throw new IOException("it can't be saved", e);   // another game client may have been first
+        }
+        catch (OperationCanceledException) { Delete(fresh); throw; }
+        foreach (var old in Directory.EnumerateFiles(folder, p.Slug + ".*.jpg"))
+            if (!old.EndsWith(p.FileName, StringComparison.OrdinalIgnoreCase)) Delete(old);
+        foreach (var left in Directory.EnumerateFiles(folder, p.Slug + ".*.new"))
+            if (File.GetLastWriteTimeUtc(left) < DateTime.UtcNow.AddDays(-1)) Delete(left);
+        return new Result.Ready(width, height, file);
+    }
+
+    /// <summary>Null when there is no such file, or not one that can be shown.</summary>
+    private static Result? Check(string file)
+    {
+        try
+        {
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (fs.Length > Picture.MaxBytes) return null;
+            var data = new byte[fs.Length];
+            fs.ReadExactly(data);
+            return JpegSize.Read(data) is var (width, height) && Picture.Fits(width, height) ? new Result.Ready(width, height, file) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>A file in use stays; it is tried again with the mod's next picture.</summary>
+    private static void Delete(string file)
+    {
+        try { File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}

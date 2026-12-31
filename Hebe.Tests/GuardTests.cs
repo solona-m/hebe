@@ -9,7 +9,7 @@ namespace Hebe.Tests;
 
 public class GuardTests
 {
-    [Fact] // [AC-hebe-core-15]
+    [Fact] // [AC-hebe-core-15] [EDGE-hebe-previews-18]
     public void ThrowingCallback_NextSubscriberStillRuns()
     {
         var guard = new Guarded((_, _) => { }, () => DateTime.UtcNow);
@@ -18,7 +18,8 @@ public class GuardTests
         foreach (var subscriber in new Action<string>[] { guard.Wrap<string>("x", _ => throw new InvalidOperationException()), _ => others++ }) subscriber("mod");
         foreach (var subscriber in new Action[] { guard.Wrap("x", () => throw new InvalidOperationException()), () => others++ }) subscriber();
         foreach (var subscriber in new Action<string, string>[] { guard.Wrap<string, string>("x", (_, _) => throw new InvalidOperationException()), (_, _) => others++ }) subscriber("a", "b");
-        Assert.Equal(3, others);
+        foreach (var subscriber in new Action<string, float, float>[] { guard.Wrap<string, float, float>("x", (_, _, _) => throw new InvalidOperationException()), (_, _, _) => others++ }) subscriber("a", 1, 2);
+        Assert.Equal(4, others);
     }
 
     [Fact] // [EDGE-hebe-core-33]
@@ -37,9 +38,9 @@ public class GuardTests
     {
         string ipc = Repo.Read("Hebe/Penumbra/PenumbraIpc.cs");
         var listens = Regex.Matches(ipc, @"^\s+Listen\(pi\.(.*)$", RegexOptions.Multiline);
-        Assert.Equal(6, listens.Count);
+        Assert.Equal(7, listens.Count);
         Assert.All(listens, m => Assert.Contains("guard.Wrap", m.Value));
-        Assert.Equal(3, Regex.Count(ipc, @"\.Subscribe\("));   // only in the three Listen helpers
+        Assert.Equal(4, Regex.Count(ipc, @"\.Subscribe\("));   // only in the four Listen helpers
         Assert.Contains("draw = guard.Wrap(", ipc);
         foreach (var f in Directory.EnumerateFiles(Path.Combine(Repo.Root, "Hebe"), "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains(@"\obj\") && !f.EndsWith("PenumbraIpc.cs")))
             Assert.DoesNotContain(".Subscribe(", File.ReadAllText(f));
@@ -49,7 +50,7 @@ public class GuardTests
     public void PanelsPushTheHebeId_AndNeverWait()
     {
         string panels = Repo.Read("Hebe/Gui/PenumbraPanels.cs");
-        Assert.Equal(2, Regex.Count(panels, "ImRaii\\.PushId\\(\"Hebe\"\\)"));
+        Assert.Equal(3, Regex.Count(panels, "ImRaii\\.PushId\\(\"Hebe\"\\)"));
         Assert.DoesNotMatch(@"ImGui\.(PushID|Begin|End|PushTextWrapPos|Text\()", panels);   // only scopes that close themselves, and no text used as a format
         Assert.DoesNotMatch(@"\b(File|Directory|HttpClient|IPenumbra|PenumbraIpc|InvokeFunc|Wait|Result)\b", Regex.Replace(panels, "///.*", ""));
     }

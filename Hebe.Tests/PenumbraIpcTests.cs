@@ -31,7 +31,7 @@ public class PenumbraIpcTests
                     default: return 0;
                 }
             };
-            Ipc = new PenumbraIpc(Gates.Create(), new Guarded((_, _) => { }, () => DateTime.UtcNow), _ => { }, f => Drawn.Add(f), () => Drawn.Add("section"), () => Now);
+            Ipc = new PenumbraIpc(Gates.Create(), new Guarded((_, _) => { }, () => DateTime.UtcNow), _ => { }, f => Drawn.Add(f), f => Drawn.Add("picture " + f), () => Drawn.Add("section"), () => Now);
         }
     }
 
@@ -76,12 +76,12 @@ public class PenumbraIpcTests
         Assert.Empty(w.Sections);
     }
 
-    [Fact] // [EDGE-hebe-core-36]
+    [Fact] // [EDGE-hebe-core-36] [EDGE-hebe-previews-19]
     public void Dispose_LeavesNothingInPenumbra()
     {
         var w = new World();
         w.Ipc.KeepSection();
-        Assert.Equal(6, w.Gates.Handlers.Sum(h => h.Value.Count));
+        Assert.Equal(7, w.Gates.Handlers.Sum(h => h.Value.Count));
         w.Ipc.Dispose();
         Assert.Empty(w.Sections);
         Assert.Equal(0, w.Gates.Handlers.Sum(h => h.Value.Count));
@@ -105,6 +105,14 @@ public class PenumbraIpcTests
         var w = new World();
         w.Gates.Fire("Penumbra.PostEnabledDraw", "Iris - by Solona");
         Assert.Equal(["Iris - by Solona"], w.Drawn);
+    }
+
+    [Fact] // [AC-hebe-previews-1]
+    public void PictureEvent_DrawsForThatFolder()
+    {
+        var w = new World();
+        w.Gates.Fire("Penumbra.PreSettingsTabBarDraw", "Iris - by Solona", 300f, 200f);
+        Assert.Equal(["picture Iris - by Solona"], w.Drawn);
     }
 
     [Theory]

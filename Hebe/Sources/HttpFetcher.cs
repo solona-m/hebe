@@ -45,6 +45,14 @@ public sealed class HttpFetcher : IDisposable
         return ms.ToArray();
     }
 
+    /// <summary>A small file, whole. Never touches what is remembered for <see cref="GetIfChanged"/>.</summary>
+    public async Task<byte[]> Get(Uri address, int maxBytes, CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        await Fetch(address, null, (res, token) => Copy(res, ms, maxBytes, null, token), ct).ConfigureAwait(false);
+        return ms.ToArray();
+    }
+
     /// <summary>Forgets the last answer, so the next one comes whole. For when that answer couldn't be read.</summary>
     public void Forget() => etag = null;
 

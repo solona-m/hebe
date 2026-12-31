@@ -23,11 +23,11 @@ public static class ModViews
         if (f.Match is MatchResult.Suggest { Offers: var offers })
             return !f.IsNewer ? null : new ModView(mod.Folder, name, offers.Count == 1 ? $"Is this {Shown(offers[0], mod)} from {source}?" : $"Is this one of these mods from {source}?") { Suggestions = offers };
         var offer = ((MatchResult.Found)f.Match).Offer;
-        if (!offer.Auto) return new ModView(mod.Folder, name, "Hebe can't update this mod by itself.") { Page = offer.Page };
+        if (!offer.Auto) return new ModView(mod.Folder, name, "Hebe can't update this mod by itself.") { Page = offer.Page, Picture = offer.Picture };
         if (UpdateRules.AsksAuthor(mod.Author, offer) && record?.AuthorAccepted != true)
             return !f.IsNewer ? null : new ModView(mod.Folder, name, $"This copy says it is by {Short(mod.Author)}, not {offer.Author}. Update it from {source}?") { AsksAuthor = true };
 
-        var view = new ModView(mod.Folder, name, "") { HasChoice = true, Choice = record?.Choice };
+        var view = new ModView(mod.Folder, name, "") { HasChoice = true, Choice = record?.Choice, Picture = offer.Picture };
         if (f.Job is { } job)
             return job.HeldUp ? view with { Text = job.Text }
                               : view with { Text = "Hebe: " + job.Text, CanUpdate = job.CanSkipTheWait };

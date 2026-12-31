@@ -3,7 +3,7 @@
 A small [Dalamud](https://github.com/goatcorp/Dalamud) plugin that keeps your mods from [solona.art](https://solona.art) up to date in
 [Penumbra](https://github.com/xivdev/Penumbra). Named after the Greek goddess of youth.
 
-Hebe has no window. It shows itself inside Penumbra: a line on each solona.art mod's page, and a section in Penumbra's Settings.
+Hebe has no window. It shows itself inside Penumbra: a picture and a line on each solona.art mod's page, and a section in Penumbra's Settings.
 
 ## Install
 
@@ -17,6 +17,8 @@ While Hebe is in testing, turn on **Get plugin testing builds** in the same sett
 - Finds the mods you already have from solona.art. It never installs a mod you don't have.
 - Checks for new versions when you log in and every 4 hours, and updates them by itself. One notification tells you what changed.
 - Keeps your options, priorities and on/off state in every collection, by name, and the mod's place in your list.
+- Shows each mod's picture from solona.art above its tabs. An NSFW picture shows only after you click its button, and Hebe asks again
+  after a restart. To hide them all, turn off **Show pictures from solona.art** in Penumbra's Settings, under Hebe.
 - Waits while you are in combat, a duty, a cutscene, a loading screen or group pose.
 
 **An update replaces the mod's whole folder.** Changes you made to its files and files you added are gone, and there is no backup.
@@ -30,7 +32,8 @@ To be told instead, choose **Notify only** in Penumbra's Settings, under Hebe. Y
 - Mods kept by Heliosphere are left alone, whatever they are.
 - After an update, Penumbra selects the updated mod in its list. Plugins can't change that.
 - You see the new version after a redraw or a zone change.
-- Hebe talks only to solona.art: it reads the public list of mods and downloads the packs you need. Updates aren't counted as downloads.
+- Hebe talks only to solona.art: it reads the public list of mods, downloads the packs you need, and asks for a mod's picture when you open
+  its page. Each picture is asked for once and then kept in Hebe's own folder. Updates aren't counted as downloads.
 - If the game closes during an update, Hebe puts things right at the next start: the whole old mod or the whole new one, never a mix.
 
 ## For maintainers

@@ -109,6 +109,7 @@ public sealed class Updater : IDisposable
         saveWanted = true;
         Decide(mods.Values);
     });
+    public void ShowPictures(bool show) => Post(() => { config.HidePictures = !show; saveWanted = viewsWanted = true; });
     public void CheckNow() => Post(() => { if (!checking && (lastAttempt is not { } l || env.Now() - l >= Minute)) nextCheck = env.Now(); });
 
     /// <summary>Hebe's own swap also makes Penumbra say a mod was deleted and added: those are not the player's doing.</summary>
@@ -501,12 +502,12 @@ public sealed class Updater : IDisposable
             var offer = (match as MatchResult.Found)?.Offer;
             bool newer = match switch { MatchResult.Found f => IsNewer(mod, f.Offer), MatchResult.Suggest s => s.Offers.Any(o => IsNewer(mod, o)), _ => false };
             var facts = new ModFacts(mod, match, r, newer, offer != null && TriedToday(mod.Folder, offer), problems.TryGetValue(mod.Folder, out var p) ? p : null, Progress(mod.Folder));
-            if (ModViews.Of(facts, source.DisplayName) is { } v) next[mod.Folder] = v;
+            if (ModViews.Of(facts, source.DisplayName) is { } v) next[mod.Folder] = config.HidePictures ? v with { Picture = null } : v;
         }
         views = next;
         settings = new SettingsView(source.DisplayName, SourceMode ?? source.DefaultMode, checking ? "Checking…" : status,
                                     !checking && (lastAttempt is not { } l || env.Now() - l >= Minute),
-                                    next.Values.Where(v => v.NeedsAnswer).Select(v => (v.Folder, v.Name)).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList());
+                                    next.Values.Where(v => v.NeedsAnswer).Select(v => (v.Folder, v.Name)).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList()) { ShowPictures = !config.HidePictures };
     }
 
     private JobProgress? Progress(string folder) => jobs.Find(j => j.Mod.Folder == folder) is not { } job ? null
