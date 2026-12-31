@@ -10,7 +10,7 @@ using Xunit;
 namespace Hebe.Tests;
 
 /// <summary>End to end: the real updater, source, files and zips, with a pretend solona.art, Penumbra and clock.</summary>
-public class UpdaterTests
+public partial class UpdaterTests
 {
     private const string Iris = "Iris - by Solona";
 
@@ -18,6 +18,7 @@ public class UpdaterTests
     {
         public readonly List<string> Said = [];
         public void Updated(IReadOnlyList<(string Folder, string Name)> mods) => Said.Add("updated " + string.Join(",", mods.Select(m => m.Name)));
+        public void Moved(IReadOnlyList<(string Folder, string Name)> mods) => Said.Add("moved " + string.Join(",", mods.Select(m => m.Name)));
         public void Available(IReadOnlyList<(string Folder, string Name)> mods) => Said.Add("available " + string.Join(",", mods.Select(m => m.Name)));
         public void Problem(string text, string? folder) => Said.Add("problem " + text);
     }
@@ -36,7 +37,8 @@ public class UpdaterTests
         public Pictures Pictures = null!;
         /// <summary>By address, as the feed gives it.</summary>
         public readonly Dictionary<string, byte[]> Images = [];
-        public DateTime Now = new(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        /// <summary>Far from today, so that the files' real dates never count as "just now".</summary>
+        public DateTime Now = new(2037, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         public string? NotNow;
         public bool FeedDown, LoggedIn = true;
         public Action? DuringDownload;
@@ -363,7 +365,8 @@ public class UpdaterTests
     [Theory] // [AC-hebe-core-14]
     [InlineData("Iris - by Solona", true, "https://solona.art/mods/iris/")]
     [InlineData("Iris - by Solona", true, "")]
-    [InlineData("hs-iris-1.0", false, "https://solona.art/mods/iris/")]
+    [InlineData("hs-iris-1.0", false, "https://heliosphere.app/mod/abcd")]
+    [InlineData("hs-iris-1.0", false, "")]
     public void HeliospheresMods_LeftAlone(string folder, bool marker, string website)
     {
         using var s = new Site().Publish("iris", V2());
@@ -625,7 +628,7 @@ public class UpdaterTests
     [Fact] // [AC-hebe-previews-7]
     public void HeliosphereMod_HasNoPicture()
     {
-        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1(), "hs-Iris-1.0.0-abc").Begin().Run();
+        using var s = new Site { NotNow = "in combat" }.Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1().FromHeliosphere(), "hs-Iris-1.0.0-abc").Begin().Run();
         Assert.Equal(PictureKind.None, s.OpenPage("hs-Iris-1.0.0-abc").Kind);
         Assert.Equal(0, s.ImagesAsked);
     }

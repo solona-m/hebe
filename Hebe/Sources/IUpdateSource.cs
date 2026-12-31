@@ -15,6 +15,8 @@ public sealed record Offer(string Key, string DownloadSlug, string DisplayName, 
 {
     /// <summary>Its picture on the site; a hidden mod never has one.</summary>
     public Picture? Picture { get; init; }
+    /// <summary>A copy of it from Heliosphere moves only when the player asks: the site's stop switch.</summary>
+    public bool AskBeforeMove { get; init; }
 }
 
 public abstract record MatchResult

@@ -17,12 +17,14 @@ public sealed partial class SolonaFeed
 {
     public const int MaxBytes = 4 * 1024 * 1024;
 
-    private sealed record Entry(string Slug, string Name, string PackName, string Author, string Version, long Size, string Sha256, bool Auto, Picture? Picture = null);
+    private sealed record Entry(string Slug, string Name, string PackName, string Author, string Version, long Size, string Sha256, bool Auto, Picture? Picture = null, bool AskBeforeMove = false);
 
     private readonly string download;
     private readonly Dictionary<string, Entry> mods = new(StringComparer.Ordinal);
     /// <summary>The same entries by the name in the pack: every installed mod is matched again for each change on screen, so this can't be a search.</summary>
     private ILookup<string, Entry> byPackName = Array.Empty<Entry>().ToLookup(e => e.PackName);
+    /// <summary>By the bare name, on the site or in the pack, for copies from Heliosphere.</summary>
+    private ILookup<string, Entry> byPlainName = Array.Empty<Entry>().ToLookup(e => e.Name);
     private readonly Dictionary<string, Entry> hidden = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> renames = new(StringComparer.Ordinal);
 
@@ -55,6 +57,8 @@ public sealed partial class SolonaFeed
             foreach (var r in root.GetProperty("renames").EnumerateObject())
                 if (Slug().IsMatch(r.Name) && r.Value.ValueKind == JsonValueKind.String && r.Value.GetString() is { } to && feed.mods.ContainsKey(to)) feed.renames.TryAdd(r.Name, to);
             feed.byPackName = feed.mods.Values.ToLookup(e => e.PackName, StringComparer.Ordinal);
+            feed.byPlainName = feed.mods.Values.SelectMany(e => new[] { Plain(e.Name), Plain(e.PackName) }.Where(n => n.Length > 0).Distinct().Select(n => (Name: n, Entry: e)))
+                                   .ToLookup(x => x.Name, x => x.Entry, StringComparer.Ordinal);
             return feed;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
@@ -67,6 +71,10 @@ public sealed partial class SolonaFeed
 
     public MatchResult Match(InstalledMod mod, string? confirmedKey)
     {
+        // certainly Solona's, so nothing is asked, but only when one mod alone has that name
+        if (mod.Heliosphere is { } copy)
+            return byPlainName[Plain(FeedText.Clean(copy.Name))].ToList() is [{ Auto: true } own] && own.Author == FeedText.Clean(mod.Author)
+                ? new MatchResult.Found(Make(own, own.Slug)) : new MatchResult.None();
         if (SlugOf(mod.Website) is { } slug)
         {
             if (mods.TryGetValue(slug, out var e) || (renames.TryGetValue(slug, out var now) && mods.TryGetValue(now, out e))) return new MatchResult.Found(Make(e, slug));
@@ -81,16 +89,20 @@ public sealed partial class SolonaFeed
         return fits.Count > 0 ? new MatchResult.Suggest(fits) : new MatchResult.None();
     }
 
+    private static string Plain(string name) => name.EndsWith(" - by Solona", StringComparison.Ordinal) ? name[..^12].TrimEnd() : name;
+
     public static string? SlugOf(string? website) => Website().Match(website ?? "") is { Success: true } m ? m.Groups[2].Value.ToLowerInvariant() : null;
 
     private static string HiddenId(string slug) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"https://solona.art/mods/{slug}/")));
 
     private static Offer Make(Entry e, string downloadSlug) =>
-        new(e.Slug, downloadSlug, e.Name, e.Author, e.Version, e.Size, e.Sha256, e.Auto, $"https://solona.art/mods/{e.Slug}/") { Picture = e.Picture };
+        new(e.Slug, downloadSlug, e.Name, e.Author, e.Version, e.Size, e.Sha256, e.Auto, $"https://solona.art/mods/{e.Slug}/") { Picture = e.Picture, AskBeforeMove = e.AskBeforeMove };
 
     private static Entry? Read(JsonElement e, string slug) =>
         Text(e, "name", 200) is { Length: > 0 } name && Text(e, "packName", 200) is { } pack && Text(e, "author", 200) is { } author && ReadHidden(e) is { } rest
-            ? rest with { Slug = slug, Name = name, PackName = pack, Author = author, Picture = ReadPicture(e, slug) } : null;
+            ? rest with { Slug = slug, Name = name, PackName = pack, Author = author, Picture = ReadPicture(e, slug),
+                          // anything but a plain false asks: a stop switch that is misread must stop
+                          AskBeforeMove = e.TryGetProperty("askBeforeMove", out var ask) && ask.ValueKind != JsonValueKind.False } : null;
 
     /// <summary>A bad picture costs the picture only.</summary>
     private static Picture? ReadPicture(JsonElement e, string slug) =>

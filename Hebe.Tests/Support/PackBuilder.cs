@@ -28,6 +28,27 @@ internal sealed class PackBuilder
         return this;
     }
 
+    public const string IrisId = "11111111-2222-3333-4444-555555555555";
+
+    /// <summary>A mod of Solona's as Heliosphere installs it: its names, its website and its marker file.</summary>
+    public PackBuilder FromHeliosphere(string name = "Iris", string? version = null, string id = IrisId, string authorId = Updates.OtherManagers.SolonasAuthorId, string variant = "Default")
+    {
+        (Name, Website) = ($"[HS] {name} (Default)", "https://heliosphere.app/mod/abcd");
+        return File("heliosphere.json", Marker(name, version ?? Version, id, authorId, variant));
+    }
+
+    public static string Marker(string name, string version, string id = IrisId, string authorId = Updates.OtherManagers.SolonasAuthorId, string variant = "Default") =>
+        new JsonObject { ["MetaVersion"] = 4, ["Id"] = id, ["Name"] = name, ["Author"] = "Solona", ["AuthorId"] = authorId, ["Version"] = version, ["Variant"] = variant }.ToJsonString();
+
+    /// <summary>As packs were before format 4: each group in a file of its own.</summary>
+    public PackBuilder Format3()
+    {
+        FileVersion = 3;
+        for (int i = 0; i < Groups.Count; i++) File($"group_{i + 1:000}_x.json", Groups[i].ToJsonString());
+        Groups.Clear();
+        return this;
+    }
+
     public PackBuilder File(string name, string text)
     {
         Files.Add((name, System.Text.Encoding.UTF8.GetBytes(text)));

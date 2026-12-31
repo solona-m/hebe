@@ -15,7 +15,14 @@ public enum SwapStart
     NotOurs,
     /// <summary>The journal couldn't be written. Nothing changed.</summary>
     NoJournal,
+    /// <summary>Something wrote into the folder a moment ago, maybe Heliosphere. Nothing changed; see <see cref="ModSwap.QuietAt"/>.</summary>
+    NotQuiet,
+    /// <summary>The pack lacks options the player uses and wasn't told of. Nothing changed; see <see cref="ModSwap.Missing"/>.</summary>
+    LosesChoice,
 }
+
+/// <summary>Taking a mod of Solona's over from Heliosphere: the copy as it was scanned, the new pack's groups, and the losses the player agreed to.</summary>
+public sealed record Move(HeliosphereCopy Copy, IReadOnlyList<ModGroup> Groups, IReadOnlyList<LostChoice> Agreed);
 
 /// <summary>
 /// Puts a new version in a mod's place: the whole folder is renamed away and the new one renamed in, and between the two
@@ -31,6 +38,8 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
 
     private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan KeepJournal = TimeSpan.FromSeconds(10);
+    /// <summary>How long a folder of Heliosphere's making must have been left alone: it may be in the middle of an update.</summary>
+    public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
 
     private readonly Action<TimeSpan> sleep = sleep ?? Thread.Sleep;
     private Phase phase;
@@ -50,36 +59,50 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     /// <summary>The mod whose own ModDeleted and ModAdded are Hebe's doing right now.</summary>
     public string? Touching { get; private set; }
 
-    /// <summary>The new version is in, and that is on disk: (folder, the feed's hash).</summary>
-    public event Action<string, string>? Installed;
+    /// <summary>After <see cref="SwapStart.NotQuiet"/>: when to try again.</summary>
+    public DateTime QuietAt { get; private set; }
+    /// <summary>After <see cref="SwapStart.LosesChoice"/>: everything the pack has no place for, by exact name.</summary>
+    public IReadOnlyList<LostChoice> Missing { get; private set; } = [];
+
+    /// <summary>The new version is in, and that is on disk.</summary>
+    public event Action<SwapRecord>? Installed;
     /// <summary>The old version is back, and why.</summary>
     public event Action<string, UpdateProblem>? Undone;
     /// <summary>Heliosphere keeps the mod now, or it is gone: Hebe has nothing more to do with it.</summary>
-    public event Action<string>? Abandoned;
+    public event Action<SwapRecord>? Abandoned;
     /// <summary>Hebe can't go on yet and keeps trying: the folder is in use, or the journal can't be written.</summary>
     public event Action<string, UpdateProblem>? Stuck;
     /// <summary>There is something in the trash.</summary>
     public event Action? Discarded;
 
-    public SwapStart Start(Workspace workspace, string folder, PackMeta pack, string feedSha)
+    public SwapStart Start(Workspace workspace, string folder, PackMeta pack, string feedSha, Move? move = null)
     {
         if (Busy) return SwapStart.Wait;
         string target = workspace.Mod(folder);
         SwapRecord r;
+        bool mustBeQuiet = move != null || OtherManagers.HasPrefix(target);
         try
         {
             if (!penumbra.Mods().TryGetValue(folder, out _) || !Directory.Exists(target)) return SwapStart.NotOurs;
-            if (Workspace.IsLink(target) || OtherManagers.IsManaged(target)) return SwapStart.NotOurs;
+            var installed = PackMeta.OfFolder(target);
+            if (Workspace.IsLink(target) || (move == null ? OtherManagers.IsManaged(target, installed?.Website) : OtherManagers.SolonasCopy(target) != move.Copy)) return SwapStart.NotOurs;
             var place = penumbra.ListPlace(folder);
             var saved = penumbra.Collections().Select(c => new SavedCollection(c, penumbra.OwnSettings(c, folder))).ToList();
-            string name = PackMeta.OfFolder(target)?.Name ?? "";
-            r = new SwapRecord(workspace.ModRoot, folder, SwapStage.Swapping, feedSha, name, pack.Version, place, IsDefaultName(place, name), saved);
+            if (move != null)
+            {
+                Missing = saved.Where(c => c.Settings != null).SelectMany(c => SettingsCarry.Lost(c.Settings!.Options, move.Groups)).Distinct().ToList();
+                if (Missing.Except(move.Agreed).Any()) return SwapStart.LosesChoice;
+            }
+            string name = installed?.Name ?? "";
+            r = new SwapRecord(workspace.ModRoot, folder, SwapStage.Swapping, feedSha, name, pack.Version, place, IsDefaultName(place, name), saved)
+                { HeliosphereId = move?.Copy.Id, MarkerSha = move?.Copy.MarkerSha };
         }
         catch (Exception e) when (IsPenumbras(e))
         {
             log($"Penumbra didn't answer before the update of {folder}: {e.Message}");
             return SwapStart.Wait;
         }
+        if (mustBeQuiet && !IsQuiet(target)) return SwapStart.NotQuiet;
         if (!workspace.ToTrash(workspace.Old(folder))) return SwapStart.InUse;
         if (!journal.Save(r)) return SwapStart.NoJournal;
         Begin(r, workspace);
@@ -90,10 +113,12 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
             return SwapStart.InUse;
         }
         step?.Invoke("old set aside");
-        if (OtherManagers.HasMarker(workspace.Old(folder)))   // Heliosphere took the mod over in the last moment
+        // Heliosphere took the mod over, or updated it, in the last moment
+        bool taken = move == null ? OtherManagers.HasMarker(workspace.Old(folder)) : OtherManagers.SolonasCopy(workspace.Old(folder)) != move.Copy;
+        if (taken || (mustBeQuiet && !IsQuiet(workspace.Old(folder))))
         {
             if (Workspace.Move(workspace.Old(folder), target)) End(); else PutBackLater();
-            return SwapStart.NotOurs;
+            return taken ? SwapStart.NotOurs : SwapStart.NotQuiet;
         }
         cause = UpdateProblem.PenumbraSilent;
         if (!Drop()) { PutBack(); return SwapStart.Started; }
@@ -114,6 +139,12 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         step?.Invoke("swapped");
         StartRestoring();
         return SwapStart.Started;
+    }
+
+    private bool IsQuiet(string path)
+    {
+        QuietAt = Workspace.LastWritten(path, now()) + Quiet;
+        return QuietAt <= now();
     }
 
     /// <summary>
@@ -157,7 +188,7 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         cause = UpdateProblem.PenumbraSilent;
         bool here = Directory.Exists(ws.Mod(r.Folder)), old = Directory.Exists(ws.Old(r.Folder));
         // Heliosphere's now, removed after the update, or done but for the tidying; without a journal, a mod in its place stays
-        if (IsHeliospheres(ws.Mod(r.Folder)) || (!here && (r.Stage == SwapStage.Swapped || !old)) || r.Restored || (!journaled && here)) { Abandon(); return; }
+        if (Theirs(ws.Mod(r.Folder)) || (!here && (r.Stage == SwapStage.Swapped || !old)) || r.Restored || (!journaled && here)) { Abandon(); return; }
         if (r.Stage == SwapStage.Swapping && old) { PutBack(); return; }
         onDisk = r.Stage == SwapStage.Swapped;
         undone = r.Stage == SwapStage.Swapping;
@@ -226,8 +257,18 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
         if (penumbra.Usable) Tick();
     }
 
-    /// <summary>The marker itself, not "can't be read": this decides what is thrown away.</summary>
-    private static bool IsHeliospheres(string folder) => File.Exists(Path.Combine(folder, OtherManagers.HeliosphereFile));
+    /// <summary>
+    /// Whether the folder in the mod's place is Heliosphere's. The marker itself, not "can't be read": this decides what
+    /// is thrown away. A mod being moved has a marker of its own, which counts only while its folder can't be anything
+    /// but the old one: not swapped, and nothing set aside. Otherwise even the same marker means Heliosphere put its copy back.
+    /// </summary>
+    private bool Theirs(string target) =>
+        HasMarkerFile(target) && !(record is { Stage: SwapStage.Swapping, MarkerSha: { } own } && !Directory.Exists(space!.Old(record.Folder)) && OtherManagers.MarkerSha(target) == own);
+
+    /// <summary>The same for the version set aside, where the mod's own marker is expected.</summary>
+    private bool TheirsAside(string old) => HasMarkerFile(old) && (record!.MarkerSha is not { } own || OtherManagers.MarkerSha(old) != own);
+
+    private static bool HasMarkerFile(string folder) => File.Exists(Path.Combine(folder, OtherManagers.HeliosphereFile));
 
     /// <summary>When Hebe is turned off: a swap whose settings are back needs no second round at the next start.</summary>
     public void Close()
@@ -258,16 +299,16 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
     private void PutBack()
     {
         string folder = record!.Folder, target = space!.Mod(folder), old = space.Old(folder);
-        if (IsHeliospheres(target)) { AbandonListed(); return; }
+        if (Theirs(target)) { AbandonListed(); return; }
         if (Directory.Exists(old))
         {
-            bool theirs = IsHeliospheres(old);
+            bool theirs = TheirsAside(old);
             if (!space.ToTrash(target)) { PutBackLater(); return; }
             step?.Invoke("new taken out");
             if (!theirs && penumbra.Usable && SameRoot() == true && IsListed() == true) Drop();
             if (!Workspace.Move(old, target)) { PutBackLater(); return; }
             step?.Invoke("old back");
-            if (IsHeliospheres(target)) { AbandonListed(); return; }
+            if (Theirs(target)) { AbandonListed(); return; }
         }
         undone = true;
         phase = Phase.WaitingForPenumbra;
@@ -457,14 +498,14 @@ public sealed class ModSwap(IPenumbra penumbra, SwapJournal journal, Func<DateTi
             if (!reported)
             {
                 reported = true;
-                if (undone) Undone?.Invoke(record!.Folder, cause); else Installed?.Invoke(record!.Folder, record.FeedSha);
+                if (undone) Undone?.Invoke(record!.Folder, cause); else Installed?.Invoke(record!);
                 step?.Invoke("reported");
             }
         }
         else if (!reported)
         {
             reported = true;
-            Abandoned?.Invoke(record!.Folder);
+            Abandoned?.Invoke(record!);
         }
         bool settled = abandoned || now() - lastWrite >= KeepJournal;
         if ((abandoned || !undone) && Directory.Exists(space!.Old(record!.Folder)))

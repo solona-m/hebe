@@ -5,15 +5,43 @@ namespace Hebe.Updates;
 /// <summary>An option group: what the player can choose. Only a "Single" group is one choice; every other type is a set of ticks.</summary>
 public sealed record ModGroup(string Name, bool IsSingle, IReadOnlyList<string> Options, IReadOnlyList<string> Defaults);
 
-/// <summary>Reads the groups of a format 4 meta.json. Older packs are rewritten to it when Penumbra loads them.</summary>
+/// <summary>Reads the groups of a mod. Penumbra rewrites older formats to 4 when it loads them, so an installed mod always has that one.</summary>
 public static class ModGroups
 {
+    /// <summary>Of a format 4 meta.json.</summary>
     public static List<ModGroup> Read(string json)
     {
-        using var doc = JsonDocument.Parse(json.TrimStart('\uFEFF'), new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        using var doc = Parse(json);
+        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("Groups", out var groups) && groups.ValueKind == JsonValueKind.Array
+            ? Read(groups.EnumerateArray()) : [];
+    }
+
+    /// <summary>Of an unpacked pack that Penumbra hasn't loaded yet: before format 4, each group is a file of its own. Null when any can't be read.</summary>
+    public static List<ModGroup>? OfPack(string folder)
+    {
+        try
+        {
+            if (PackMeta.OfFolder(folder) is not { } meta) return null;
+            if (meta.FileVersion >= 4) return Read(PackMeta.ReadShared(Path.Combine(folder, "meta.json")));
+            var list = new List<ModGroup>();
+            foreach (var file in Directory.EnumerateFiles(folder, "group_*.json").Order(StringComparer.OrdinalIgnoreCase))
+            {
+                using var doc = Parse(PackMeta.ReadShared(file));
+                if (Read([doc.RootElement]) is not [var group]) return null;
+                list.Add(group);
+            }
+            return list;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    private static JsonDocument Parse(string json) =>
+        JsonDocument.Parse(json.TrimStart('\uFEFF'), new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+
+    private static List<ModGroup> Read(IEnumerable<JsonElement> groups)
+    {
         var list = new List<ModGroup>();
-        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array) return list;
-        foreach (var g in groups.EnumerateArray())
+        foreach (var g in groups)
         {
             if (g.ValueKind != JsonValueKind.Object || Text(g, "Name") is not { } name) continue;
             var options = g.TryGetProperty("Options", out var o) && o.ValueKind == JsonValueKind.Array

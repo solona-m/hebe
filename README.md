@@ -27,7 +27,11 @@ To be told instead, choose **Notify only** in Penumbra's Settings, under Hebe. Y
 ## Good to know
 
 - When solona.art has a newer version, Hebe asks first if your copy names another author or doesn't say it is from solona.art.
-- Mods kept by Heliosphere are left alone, whatever they are.
+- Solona's mods that you installed with Heliosphere move to solona.art and update from there. Your options stay, and changes you made to
+  their files are lost. A mod stays with Heliosphere while solona.art has an older version, or doesn't have an option you use: its page
+  names the option, and you can move it yourself. To keep a mod with Heliosphere, set it to **Never** on its page. With **Notify only**,
+  nothing moves until you press the button.
+- Other authors' mods from Heliosphere are left alone.
 - After an update, Penumbra selects the updated mod in its list. Plugins can't change that.
 - You see the new version after a redraw or a zone change.
 - Hebe talks only to solona.art: it reads the public list of mods, downloads the packs you need, and asks for a mod's picture when you open

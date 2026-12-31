@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hebe.Sources;
+using Hebe.Updates;
 
 namespace Hebe;
 
@@ -28,6 +29,25 @@ public sealed class ModRecord
     public DateTime? WaitingSince { get; set; }
 }
 
+/// <summary>What Hebe remembers about one of Solona's mods on Heliosphere, by Heliosphere's ID: its folder names change with every version.</summary>
+public sealed class HeliosphereRecord
+{
+    /// <summary>Hebe took it over once. If Heliosphere puts its copy back, only the player's click moves it again.</summary>
+    public bool Moved { get; set; }
+    /// <summary>The player's choice for the copy.</summary>
+    public UpdateMode? Choice { get; set; }
+    /// <summary>Moves that didn't go through, by the hash of the copy's marker: two folders can hold the same mod in different versions.</summary>
+    public Dictionary<string, HeldMove> Held { get; set; } = [];
+}
+
+/// <summary>The pack isn't downloaded again by itself while the site and the copy stay as they are.</summary>
+public sealed class HeldMove
+{
+    public string? Pack { get; set; }
+    /// <summary>By exact name. Empty when the pack itself didn't work.</summary>
+    public List<LostChoice> Missing { get; set; } = [];
+}
+
 public sealed class Configuration
 {
     public int Version { get; set; } = 1;
@@ -35,6 +55,9 @@ public sealed class Configuration
     public Dictionary<string, UpdateMode> SourceModes { get; set; } = [];
     /// <summary>By Penumbra's folder name.</summary>
     public Dictionary<string, ModRecord> Mods { get; set; } = [];
+
+    /// <summary>By Heliosphere's ID of the mod.</summary>
+    public Dictionary<string, HeliosphereRecord> Heliosphere { get; set; } = [];
 
     /// <summary>Said this way round because a value left at its default isn't written.</summary>
     public bool HidePictures { get; set; }
@@ -54,6 +77,12 @@ public sealed class Configuration
             c.SourceModes ??= [];
             c.Mods ??= [];
             foreach (var k in c.Mods.Where(m => m.Value == null).Select(m => m.Key).ToList()) c.Mods.Remove(k);
+            c.Heliosphere = (c.Heliosphere ?? []).Where(h => h.Value != null).ToDictionary(h => h.Key, h => h.Value);
+            foreach (var h in c.Heliosphere.Values)
+            {
+                h.Held = (h.Held ?? []).Where(m => m.Value != null).ToDictionary(m => m.Key, m => m.Value);
+                foreach (var m in h.Held.Values) m.Missing = (m.Missing ?? []).Where(l => l?.Group != null).ToList();
+            }
             return c;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)

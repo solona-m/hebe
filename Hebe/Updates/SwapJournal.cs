@@ -21,6 +21,10 @@ public sealed record SwapRecord(string ModRoot, string Folder, SwapStage Stage, 
     /// <summary>The settings are back and Penumbra had time to save them: a later start only tidies up.</summary>
     public bool Restored { get; init; }
 
+    /// <summary>For a mod moved from Heliosphere: Heliosphere's ID of it, and the hash of the marker the old folder has.</summary>
+    public string? HeliosphereId { get; init; }
+    public string? MarkerSha { get; init; }
+
     /// <summary>The names are used as paths, so a record from a damaged file must not lead anywhere else.</summary>
     public bool IsSane() => ModRoot is { Length: > 0 } && Path.IsPathFullyQualified(ModRoot) && Folder != null && PackPaths.IsFolderIn(ModRoot, Folder)
                             && FeedSha != null && OldName != null && NewVersion != null && ListPath != null && Collections != null && Enum.IsDefined(Stage)

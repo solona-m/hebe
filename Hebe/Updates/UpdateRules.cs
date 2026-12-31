@@ -19,6 +19,13 @@ public static class UpdateRules
         };
     }
 
+    /// <summary>
+    /// Whether a copy from Heliosphere may be replaced: never by something older. Both versions it states count, since
+    /// the marker's and meta.json's can differ. A version that can't be read is no permission.
+    /// </summary>
+    public static bool CanMove(InstalledMod mod, Offer offer) =>
+        mod.Heliosphere is { } copy && VersionText.Compare(offer.Version, copy.Version) >= 0 && VersionText.Compare(offer.Version, mod.Version) >= 0;
+
     /// <summary>The copy names someone else: it may be another person's version of the mod. A hidden entry has no author to compare.</summary>
     public static bool AsksAuthor(string installedAuthor, Offer offer)
     {

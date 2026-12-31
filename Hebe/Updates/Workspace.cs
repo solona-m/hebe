@@ -64,6 +64,21 @@ public sealed class Workspace(string modRoot)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>
+    /// When anything in the folder was last written, up to <paramref name="now"/>: a date in the future says nothing. A
+    /// folder that can't be read through counts as written now.
+    /// </summary>
+    public static DateTime LastWritten(string path, DateTime now)
+    {
+        try
+        {
+            var root = new DirectoryInfo(path);
+            return root.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = 0 })
+                       .Prepend(root).Select(e => e.LastWriteTimeUtc).Where(t => t <= now).DefaultIfEmpty(DateTime.MinValue).Max();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return now; }
+    }
+
     public static bool IsLink(string path)
     {
         try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
