@@ -14,7 +14,8 @@ public class ModViewTests
         var root = new System.Text.Json.Nodes.JsonObject
         {
             ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["hidden"] = new System.Text.Json.Nodes.JsonArray(), ["renames"] = new System.Text.Json.Nodes.JsonObject(),
-            ["mods"] = new System.Text.Json.Nodes.JsonArray(FeedTests.Mod("iris", "Iris", "Iris - by Solona", "Solona", "2.0.0", FeedTests.Sha1, true, 9), FeedTests.Mod("bundle", "Bundle", "", "", "", FeedTests.Sha1, false, 9)),
+            ["mods"] = new System.Text.Json.Nodes.JsonArray(FeedTests.Mod("iris", "Iris", "Iris - by Solona", "Solona", "2.0.0", FeedTests.Sha1, true, 9), FeedTests.Mod("bundle", "Bundle", "", "", "", FeedTests.Sha1, false, 9),
+                FeedTests.Mod("twin", "Twin", "Twin - by Solona"), FeedTests.Mod("twin-2", "Twin", "Twin - by Solona")),
         };
         foreach (var m in root["mods"]!.AsArray()) m!["picture"] = PictureTests.Json($"img/{m["slug"]}/0-480.jpg?v=0123abcd");
         return SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
@@ -55,20 +56,28 @@ public class ModViewTests
         Assert.Equal(UpdateMode.Never, View(record: new() { Choice = UpdateMode.Never })!.Choice);
     }
 
-    [Fact] // [AC-hebe-previews-7]
-    public void Picture_OnlyForSureMatches()
+    private static string? PictureOf(string site = "https://solona.art/mods/iris/", string name = "Iris - by Solona", string author = "Solona", ModRecord? record = null)
     {
-        Assert.Equal("iris", View()!.Picture!.Slug);
-        Assert.NotNull(View(newer: true)!.Picture);
-        Assert.NotNull(View(newer: true, job: new("downloading 40%", false, false))!.Picture);
-        Assert.NotNull(View(newer: true, problem: UpdateProblem.Network)!.Picture);
-        Assert.NotNull(View(record: new() { Choice = UpdateMode.Never })!.Picture);
-        Assert.NotNull(View(author: "Someone", record: new() { AuthorAccepted = true })!.Picture);
-        Assert.Equal("bundle", View(site: "https://solona.art/mods/bundle/")!.Picture!.Slug);
-        Assert.NotNull(View(site: "", record: new() { ConfirmedKey = "iris" })!.Picture);
-        Assert.Null(View(record: new() { Refused = true })!.Picture);
-        Assert.Null(View(author: "Someone", newer: true)!.Picture);
-        Assert.Null(View(site: "", newer: true)!.Picture);
+        var mod = new InstalledMod("folder", name, author, "9.0.0", site);
+        return ModViews.PictureOf(mod, Feed.Match(mod, record?.ConfirmedKey), record)?.Slug;
+    }
+
+    [Fact] // [AC-hebe-previews-7]
+    public void Picture_WhenNameAndAuthorOrAddressSaySo()
+    {
+        Assert.Equal("iris", PictureOf());
+        Assert.Equal("iris", PictureOf(record: new() { Choice = UpdateMode.Never }));
+        Assert.Equal("iris", PictureOf(author: "Someone", record: new() { AuthorAccepted = true }));
+        Assert.Equal("bundle", PictureOf("https://solona.art/mods/bundle/", author: ""));   // one Hebe can't update
+        Assert.Equal("iris", PictureOf(""));   // older copies: by name and author, nothing newer, nothing asked
+        Assert.Equal("iris", PictureOf("", author: "", record: new() { ConfirmedKey = "iris" }));
+        Assert.Null(PictureOf(record: new() { Refused = true }));
+        Assert.Null(PictureOf("", record: new() { Refused = true }));
+        Assert.Null(PictureOf(author: "Someone"));
+        Assert.Null(PictureOf("", author: "Someone"));
+        Assert.Null(PictureOf("", author: ""));
+        Assert.Null(PictureOf("", name: "Twin - by Solona"));   // two mods share it
+        Assert.Null(PictureOf("https://example.com/"  , name: "Other"));
     }
 
     [Fact] // [AC-hebe-core-8]

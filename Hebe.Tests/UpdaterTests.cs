@@ -86,19 +86,19 @@ public class UpdaterTests
         }
 
         /// <summary>Gives the mod a new picture on the site; its pack stays as it is.</summary>
-        public Site Picture(string slug, string version, byte id = 0, bool nsfw = false)
+        public Site Picture(string slug, string version, byte id = 0)
         {
             string src = $"img/{slug}/0-480.jpg?v={version}";
             Images[src] = PictureTests.Jpeg(id: id);
-            Feed["mods"]!.AsArray().Single(m => m!["slug"]!.GetValue<string>() == slug)!["picture"] = PictureTests.Json(src, nsfw);
+            Feed["mods"]!.AsArray().Single(m => m!["slug"]!.GetValue<string>() == slug)!["picture"] = PictureTests.Json(src);
             return this;
         }
 
-        /// <summary>The mod's page stays open for a second: what the panel would show, by way of the view.</summary>
+        /// <summary>The mod's page stays open for a second: what the panel would show, by way of the updater.</summary>
         public PictureLook OpenPage(string folder = Iris)
         {
             PictureLook look = default;
-            for (int i = 0; i < 10; i++) { look = View(folder)?.Picture is { } p ? Pictures.Look(p) : default; Run(0.25); }
+            for (int i = 0; i < 10; i++) { look = Updater.PictureOf(folder) is { } p ? Pictures.Look(p) : default; Run(0.25); }
             return look;
         }
 
@@ -557,7 +557,7 @@ public class UpdaterTests
         s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
         s.Begin().Run();
         Assert.False(s.Updater.Settings.ShowPictures);
-        Assert.Null(s.View()!.Picture);
+        Assert.Null(s.Updater.PictureOf(Iris));
         s.Updater.ShowPictures(true);
         s.Run(1);
         Assert.Equal(PictureKind.Ready, s.OpenPage().Kind);
@@ -592,15 +592,6 @@ public class UpdaterTests
         Assert.Equal(0, s.Downloads);
     }
 
-    [Fact] // [EDGE-hebe-previews-22] the same picture, marked NSFW later
-    public void MarkedNsfwLater_AsksAfterTheNextCheck()
-    {
-        using var s = new Site().Publish("iris", V1()).Picture("iris", "0123abcd").Install(V1()).Begin().Run();
-        Assert.Equal(PictureKind.Ready, s.OpenPage().Kind);
-        s.Picture("iris", "0123abcd", nsfw: true).Later(Updater.CheckEvery);
-        Assert.Equal(new PictureLook(PictureKind.Ask), s.OpenPage());
-    }
-
     [Fact] // [AC-hebe-previews-6]
     public void PicturesOff_NothingOnThePage_NothingAsked()
     {
@@ -611,7 +602,7 @@ public class UpdaterTests
         {
             Assert.False(s.Updater.Settings.ShowPictures);
             Assert.NotNull(s.View());
-            Assert.Null(s.View()!.Picture);
+            Assert.Null(s.Updater.PictureOf(Iris));
             Assert.Equal(PictureKind.None, s.OpenPage().Kind);
             Assert.Equal(0, s.ImagesAsked);
             s.Restart().Run();
@@ -619,6 +610,16 @@ public class UpdaterTests
         s.Updater.ShowPictures(true);
         s.Run(1);
         Assert.Equal(PictureKind.Ready, s.OpenPage().Kind);
+    }
+
+    [Fact] // [AC-hebe-previews-7]
+    public void OlderCopyWithoutAWebsite_HasItsPicture_AndIsStillAskedAbout()
+    {
+        using var s = new Site().Publish("iris", V2()).Picture("iris", "0123abcd").Install(V1(site: "")).Begin().Run();
+        Assert.Equal(PictureKind.Ready, s.OpenPage().Kind);
+        Assert.Single(s.View()!.Suggestions);
+        Assert.Equal("1.0.0", s.VersionOf());   // a picture is not a yes
+        Assert.Equal(0, s.Downloads);
     }
 
     [Fact] // [AC-hebe-previews-7]

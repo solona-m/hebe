@@ -65,6 +65,7 @@ public sealed class Updater : IDisposable
     private DateTime? lastAttempt;
     private string status = "Not checked yet.";
     private volatile IReadOnlyDictionary<string, ModView> views = new Dictionary<string, ModView>();
+    private volatile IReadOnlyDictionary<string, Picture> pictures = new Dictionary<string, Picture>();
     private volatile SettingsView settings = SettingsView.Empty;
 
     public Updater(IPenumbra penumbra, IUpdateSource source, Configuration config, string configFile, ModSwap swap, INotices notices, UpdaterEnvironment env)
@@ -87,6 +88,8 @@ public sealed class Updater : IDisposable
     // ---- read by the drawing code, any time
 
     public ModView? ViewOf(string folder) => views.TryGetValue(folder, out var v) ? v : null;
+    /// <summary>Null while pictures are turned off, too.</summary>
+    public Picture? PictureOf(string folder) => pictures.TryGetValue(folder, out var p) ? p : null;
     public SettingsView Settings => settings;
 
     // ---- clicks and Penumbra's events: only queued here
@@ -495,6 +498,7 @@ public sealed class Updater : IDisposable
     {
         (viewsWanted, nextViews) = (false, env.Now() + TimeSpan.FromMilliseconds(250));
         var next = new Dictionary<string, ModView>(StringComparer.OrdinalIgnoreCase);
+        var shown = new Dictionary<string, Picture>(StringComparer.OrdinalIgnoreCase);
         foreach (var mod in mods.Values)
         {
             config.Mods.TryGetValue(mod.Folder, out var r);
@@ -502,9 +506,10 @@ public sealed class Updater : IDisposable
             var offer = (match as MatchResult.Found)?.Offer;
             bool newer = match switch { MatchResult.Found f => IsNewer(mod, f.Offer), MatchResult.Suggest s => s.Offers.Any(o => IsNewer(mod, o)), _ => false };
             var facts = new ModFacts(mod, match, r, newer, offer != null && TriedToday(mod.Folder, offer), problems.TryGetValue(mod.Folder, out var p) ? p : null, Progress(mod.Folder));
-            if (ModViews.Of(facts, source.DisplayName) is { } v) next[mod.Folder] = config.HidePictures ? v with { Picture = null } : v;
+            if (ModViews.Of(facts, source.DisplayName) is { } v) next[mod.Folder] = v;
+            if (!config.HidePictures && ModViews.PictureOf(mod, match, r) is { } picture) shown[mod.Folder] = picture;
         }
-        views = next;
+        (views, pictures) = (next, shown);
         settings = new SettingsView(source.DisplayName, SourceMode ?? source.DefaultMode, checking ? "Checking…" : status,
                                     !checking && (lastAttempt is not { } l || env.Now() - l >= Minute),
                                     next.Values.Where(v => v.NeedsAnswer).Select(v => (v.Folder, v.Name)).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList()) { ShowPictures = !config.HidePictures };

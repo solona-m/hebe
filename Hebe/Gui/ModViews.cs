@@ -23,11 +23,11 @@ public static class ModViews
         if (f.Match is MatchResult.Suggest { Offers: var offers })
             return !f.IsNewer ? null : new ModView(mod.Folder, name, offers.Count == 1 ? $"Is this {Shown(offers[0], mod)} from {source}?" : $"Is this one of these mods from {source}?") { Suggestions = offers };
         var offer = ((MatchResult.Found)f.Match).Offer;
-        if (!offer.Auto) return new ModView(mod.Folder, name, "Hebe can't update this mod by itself.") { Page = offer.Page, Picture = offer.Picture };
+        if (!offer.Auto) return new ModView(mod.Folder, name, "Hebe can't update this mod by itself.") { Page = offer.Page };
         if (UpdateRules.AsksAuthor(mod.Author, offer) && record?.AuthorAccepted != true)
             return !f.IsNewer ? null : new ModView(mod.Folder, name, $"This copy says it is by {Short(mod.Author)}, not {offer.Author}. Update it from {source}?") { AsksAuthor = true };
 
-        var view = new ModView(mod.Folder, name, "") { HasChoice = true, Choice = record?.Choice, Picture = offer.Picture };
+        var view = new ModView(mod.Folder, name, "") { HasChoice = true, Choice = record?.Choice };
         if (f.Job is { } job)
             return job.HeldUp ? view with { Text = job.Text }
                               : view with { Text = "Hebe: " + job.Text, CanUpdate = job.CanSkipTheWait };
@@ -38,6 +38,17 @@ public static class ModViews
         string version = Short(mod.Version);
         return view with { Text = version.Length > 0 ? $"Hebe: up to date ({version})" : "Hebe: up to date", CanReinstall = true };
     }
+
+    /// <summary>
+    /// The picture for a mod's page. A wrong picture harms nothing, so unlike an update it doesn't wait for the player to say
+    /// the mod is the site's: the same name and author as exactly one of the site's mods is enough.
+    /// </summary>
+    public static Picture? PictureOf(InstalledMod mod, MatchResult match, ModRecord? record) => record?.Refused == true ? null : match switch
+    {
+        MatchResult.Found { Offer: var o } when !UpdateRules.AsksAuthor(mod.Author, o) || record?.AuthorAccepted == true => o.Picture,
+        MatchResult.Suggest { Offers: [var only] } when FeedText.Clean(mod.Author).Length > 0 => only.Picture,   // a named author was already compared
+        _ => null,
+    };
 
     public static string NameOf(IReadOnlyDictionary<string, InstalledMod> mods, string folder) => Short(mods.TryGetValue(folder, out var m) ? m.Name : folder);
     public static string Shown(Offer offer, InstalledMod mod) => Short(offer.DisplayName.Length > 0 ? offer.DisplayName : mod.Name);

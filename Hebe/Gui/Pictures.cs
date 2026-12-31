@@ -7,8 +7,6 @@ public enum PictureKind
 {
     /// <summary>Nothing to show.</summary>
     None,
-    /// <summary>NSFW: a button first.</summary>
-    Ask,
     /// <summary>On its way: keep its room free.</summary>
     Space,
     Ready,
@@ -42,7 +40,6 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
         public volatile Result? Result;
     }
 
-    private readonly HashSet<string> revealed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> failed = new(StringComparer.Ordinal);
     private Load? current;
     private DateTime lastLook;
@@ -52,8 +49,6 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
     public PictureLook Look(Picture p)
     {
         if (disposed) return default;
-        // the flag can change while the picture shows, so it comes before anything already loaded
-        if (p.Nsfw && !revealed.Contains(p.Src)) { Drop(); return new PictureLook(PictureKind.Ask); }
         var t = now();
         if (current?.Picture.Src != p.Src || t - lastLook > Closed) Drop();   // just opened
         lastLook = t;
@@ -81,9 +76,6 @@ public sealed class Pictures(HttpFetcher http, string folder, Func<DateTime> now
         }
         return new PictureLook(PictureKind.Space, p.Width, p.Height);
     }
-
-    /// <summary>The player asked to see an NSFW picture: remembered until the plugin restarts.</summary>
-    public void Reveal(Picture p) => revealed.Add(p.Src);
 
     /// <summary>The file passed the checks but couldn't be decoded.</summary>
     public void Broken(Picture p)

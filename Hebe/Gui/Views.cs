@@ -14,8 +14,6 @@ public sealed record ModView(string Folder, string Name, string Text)
     /// <summary>Whether the page offers a choice for this mod, and what it is now.</summary>
     public bool HasChoice { get; init; }
     public UpdateMode? Choice { get; init; }
-    /// <summary>Only for a mod that is surely the site's, and while pictures are shown at all.</summary>
-    public Picture? Picture { get; init; }
     public bool NeedsAnswer => AsksAuthor || Suggestions.Count > 0;
 }
 

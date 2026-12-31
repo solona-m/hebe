@@ -13,8 +13,8 @@ public class PictureTests
 {
     internal const string Src = "img/iris/0-480.jpg?v=0123abcd";
 
-    internal static JsonObject Json(string src = Src, bool nsfw = false, int width = 480, int height = 270) =>
-        new() { ["src"] = src, ["width"] = width, ["height"] = height, ["nsfw"] = nsfw };
+    internal static JsonObject Json(string src = Src, int width = 480, int height = 270) =>
+        new() { ["src"] = src, ["width"] = width, ["height"] = height, ["nsfw"] = false };
 
     /// <summary>A JPEG up to its frame header: all that is ever read of one. <paramref name="id"/> tells two apart.</summary>
     internal static byte[] Jpeg(int width = 480, int height = 270, byte frame = 0xC0, byte id = 0)
@@ -25,7 +25,7 @@ public class PictureTests
         return [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, id, 0, 0xFF, 0xFF, 0xC4, 0, 3, 0, .. sof, 0xFF, 0xDA, 0, 2, 9, 9];
     }
 
-    private static Picture P(string slug = "iris", string version = "0123abcd", bool nsfw = false) => Picture.Of(slug, $"img/{slug}/0-480.jpg?v={version}", 480, 270, nsfw)!;
+    private static Picture P(string slug = "iris", string version = "0123abcd") => Picture.Of(slug, $"img/{slug}/0-480.jpg?v={version}", 480, 270)!;
 
     /// <summary>The real class with a pretend site, clock and folder. Each frame waits for the background work, unless a reply is held.</summary>
     private sealed class World : IDisposable
@@ -78,14 +78,17 @@ public class PictureTests
 
     // ---- the feed
 
-    [Fact] // [AC-hebe-previews-1]
-    public void Feed_GivesTheOfferItsPicture()
+    [Theory] // [AC-hebe-previews-1] [AC-hebe-previews-3] an NSFW one shows like any other
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Feed_GivesTheOfferItsPicture(bool nsfw)
     {
         var mod = FeedTests.Mod("iris");
-        mod["picture"] = Json(nsfw: true);
+        mod["picture"] = Json();
+        mod["picture"]!["nsfw"] = nsfw;
         var offer = Assert.IsType<MatchResult.Found>(FeedTests.Parse(FeedTests.Feed(mod)).Match(FeedTests.Installed("https://solona.art/mods/iris/"), null)).Offer;
         Assert.Equal("https://solona.art/" + Src, offer.Picture!.Uri.AbsoluteUri);
-        Assert.Equal((480, 270, true, "iris.0123abcd.jpg"), (offer.Picture.Width, offer.Picture.Height, offer.Picture.Nsfw, offer.Picture.FileName));
+        Assert.Equal((480, 270, "iris.0123abcd.jpg"), (offer.Picture.Width, offer.Picture.Height, offer.Picture.FileName));
     }
 
     public static TheoryData<string> BadPictures()
@@ -95,7 +98,7 @@ public class PictureTests
                                     "img/other/0-480.jpg?v=0123abcd", Src + "\n", "/" + Src, "static/img/placeholder.png" }) bad.Add(Json(src).ToJsonString());
         foreach (var (w, h) in new[] { (0, 270), (480, 0), (-1, 270), (1025, 270), (480, 1025) }) bad.Add(Json(width: w, height: h).ToJsonString());
         void With(string key, JsonNode? value) { var p = Json(); if (value == null) p.Remove(key); else p[key] = value; bad.Add(p.ToJsonString()); }
-        With("nsfw", null); With("nsfw", "false"); With("nsfw", 0); With("width", "480"); With("width", 480.5); With("height", null); With("src", 5); With("src", null);
+        With("width", "480"); With("width", 480.5); With("height", null); With("src", 5); With("src", null);
         return bad;
     }
 
@@ -381,45 +384,6 @@ public class PictureTests
         Assert.Empty(w.Log);
         Assert.Matches(@"penumbra\.Dispose\(\);\s+updater\.Dispose\(\);\s+pictures\.Dispose\(\);\s+http\.Dispose\(\);", Repo.Read("Hebe/Plugin.cs"));
     }
-
-    // ---- NSFW
-
-    [Fact] // [AC-hebe-previews-3]
-    public void Nsfw_AsksFirst()
-    {
-        using var w = new World();
-        Assert.Equal(new PictureLook(PictureKind.Ask), w.Open(P(nsfw: true), 10));
-        Assert.Equal(0, w.Asked);
-        w.Pictures.Reveal(P(nsfw: true));
-        Assert.Equal(PictureKind.Ready, w.Open(P(nsfw: true)).Kind);
-        w.Close();
-        Assert.Equal(PictureKind.Ready, w.Open(P(nsfw: true)).Kind);
-        w.Restart();
-        Assert.Equal(new PictureLook(PictureKind.Ask), w.Open(P(nsfw: true)));   // although the file is there
-    }
-
-    [Fact] // [EDGE-hebe-previews-15]
-    public void NewNsfwPicture_AsksAgain()
-    {
-        using var w = new World();
-        w.Pictures.Reveal(P(nsfw: true));
-        w.Open(P(nsfw: true));
-        Assert.Equal(new PictureLook(PictureKind.Ask), w.Open(P(version: "89abcdef", nsfw: true)));
-        Assert.Equal(1, w.Asked);
-    }
-
-    [Fact] // [EDGE-hebe-previews-22]
-    public void FlagTurnsNsfw_AsksAtOnce()
-    {
-        using var w = new World();
-        Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
-        Assert.Equal(new PictureLook(PictureKind.Ask), w.Pictures.Look(P(nsfw: true)));
-        Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);   // and back
-    }
-
-    [Fact] // [AC-hebe-previews-3] a click held while the selection changes belongs to neither mod
-    public void Nsfw_EachPictureHasItsOwnButton() =>
-        Assert.Matches(@"PushId\(p\.Src\);\s+if \(ImGui\.Button\(""Show preview \(NSFW\)""\)\) pictures\.Reveal\(p\);", Repo.Read("Hebe/Gui/PenumbraPanels.cs"));
 
     // ---- the drawn size
 
