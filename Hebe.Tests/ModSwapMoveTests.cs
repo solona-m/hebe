@@ -135,7 +135,7 @@ public partial class ModSwapTests
         using var w = new CopyWorld();
         var broken = World.New();
         broken.Broken = true;
-        Assert.Equal(SwapStart.Started, w.Start(broken, Gone));
+        Assert.IsType<SwapStart.Started>(w.Start(broken, Gone));
         w.Run();
         w.AssertCopy();
         Assert.Equal(["undone PenumbraRefused"], w.Said);
@@ -147,14 +147,13 @@ public partial class ModSwapTests
     {
         using var w = new CopyWorld();
         w.Sim.Choose(w.Sim.B, Hs, false, 0, ("Gone", ["Y"]));   // off, and still the player's
-        Assert.Equal(SwapStart.LosesChoice, w.Start(null, Gone));
-        Assert.Equal([Gone, new LostChoice("Gone", "Y")], w.Swap.Missing);
+        Assert.Equal([Gone, new LostChoice("Gone", "Y")], Assert.IsType<SwapStart.LosesChoice>(w.Start(null, Gone)).Missing);
         Assert.True(w.IsCopy);
         Assert.False(w.Journal.Exists);
         Assert.False(w.Swap.Busy);
         Assert.Empty(w.Sim.Writes);
         Assert.Equal(["added " + Hs], w.Sim.Events);
-        Assert.Equal(SwapStart.Started, w.Start(null, Gone, new LostChoice("Gone", "Y")));
+        Assert.IsType<SwapStart.Started>(w.Start(null, Gone, new LostChoice("Gone", "Y")));
     }
 
     [Theory] // [EDGE-helio-redirect-6] [EDGE-helio-redirect-7]
@@ -168,7 +167,7 @@ public partial class ModSwapTests
         if (before) Change(w.Space.Mod(Hs));
         else w.At = at => { if (at == "old set aside") Change(w.Space.Old(Hs)); };
         w.Sim.Events.Clear();
-        Assert.Equal(SwapStart.NotOurs, w.Start(move));
+        Assert.IsType<SwapStart.NotOurs>(w.Start(move));
         w.AssertCopy();
         Assert.False(w.Swap.Busy);
         Assert.Empty(w.Sim.Events);
@@ -189,14 +188,14 @@ public partial class ModSwapTests
         if (what == "folder") Directory.SetLastWriteTimeUtc(w.In("sub"), written);
         if (what == "rename") w.At = at => { if (at == "old set aside") File.SetLastWriteTimeUtc(Path.Combine(w.Space.Old(Hs), "old.txt"), written); };
         w.Sim.Events.Clear();
-        Assert.Equal(SwapStart.NotQuiet, w.Start(null, Gone));
-        Assert.Equal(written + ModSwap.Quiet, w.Swap.QuietAt);
+        var until = Assert.IsType<SwapStart.NotQuiet>(w.Start(null, Gone)).Until;
+        Assert.Equal(written + ModSwap.Quiet, until);
         w.AssertCopy();
         Assert.False(w.Swap.Busy);
         Assert.Empty(w.Sim.Events);
         w.At = null;
-        w.Now = w.Swap.QuietAt;
-        Assert.Equal(SwapStart.Started, w.Start(null, Gone));
+        w.Now = until;
+        Assert.IsType<SwapStart.Started>(w.Start(null, Gone));
     }
 
     [Fact] // [EDGE-helio-redirect-8]
@@ -204,7 +203,7 @@ public partial class ModSwapTests
     {
         using var w = new CopyWorld();
         File.SetLastWriteTimeUtc(w.In("old.txt"), w.Now.AddYears(3));
-        Assert.Equal(SwapStart.Started, w.Start(null, Gone));
+        Assert.IsType<SwapStart.Started>(w.Start(null, Gone));
     }
 
     [Theory] // [EDGE-helio-redirect-11]

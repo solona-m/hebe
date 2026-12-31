@@ -388,15 +388,15 @@ public sealed class Updater : IDisposable
             {
                 case SwapStart.Started: viewsWanted = true; return;
                 case SwapStart.NotOurs: Remove(job); scan.Ask(); notBefore[folder] = checks.NextOf(job.Offer.Source); break;   // the scan may see nothing new
-                case SwapStart.LosesChoice: Hold(job, swap.Missing); break;
-                case SwapStart.NotQuiet: (job.Stage, job.Blocked, job.Waiting, job.NextTry) = (JobStage.Ready, true, "the mod's folder was just changed", swap.QuietAt); break;
+                case SwapStart.LosesChoice(var missing): Hold(job, missing); break;
+                case SwapStart.NotQuiet(var until): (job.Stage, job.Blocked, job.Waiting, job.NextTry) = (JobStage.Ready, true, "the mod's folder was just changed", until); break;
                 case SwapStart.Wait: (job.Stage, job.NextTry) = (JobStage.Ready, env.Now() + TimeSpan.FromSeconds(5)); break;
                 case var held:
                     (job.Stage, job.Blocked, job.NextTry) = (JobStage.Ready, true, env.Now() + Minute);
                     if (++job.Refusals >= 5 && job.HeldUp == null)
                     {
-                        job.HeldUp = held == SwapStart.NoJournal ? CantWrite : "Hebe can't replace this mod's folder. Close any window or program that has it open.";
-                        notices.Problem(held == SwapStart.NoJournal ? CantWrite : $"Hebe can't replace {ModViews.Shown(job.Offer, job.Mod)}. Close any window or program that has its folder open.", folder);
+                        job.HeldUp = held is SwapStart.NoJournal ? CantWrite : "Hebe can't replace this mod's folder. Close any window or program that has it open.";
+                        notices.Problem(held is SwapStart.NoJournal ? CantWrite : $"Hebe can't replace {ModViews.Shown(job.Offer, job.Mod)}. Close any window or program that has its folder open.", folder);
                     }
                     break;
             }
