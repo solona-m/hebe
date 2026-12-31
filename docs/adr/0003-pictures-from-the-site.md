@@ -12,7 +12,7 @@ gives its own mods. Penumbra keeps an `Image` with a mod but never shows it.
 - The feed names each listed mod's picture, always with its NSFW flag. Hidden mods have none, because the address would name them.
 - Hebe draws it through Penumbra's `PreSettingsTabBarDraw`, above the tabs. A mod's website decides, or else the same name and author
   as exactly one of the site's mods: a wrong picture harms nothing, so it needs no answer from the player as an update does.
-- A picture is fetched when its page has been open for a moment, never ahead, and kept in Hebe's own folder, one file per mod. Mod
+- A picture is fetched when its page has been open for a moment, never ahead, and kept in Hebe's own folder, by site and mod. Mod
   folders are never written to.
 - NSFW pictures show like any other: the player already has the mod (the owner's decision).
 - Only a JPEG of at most 256 KB and 1024 pixels a side is accepted. Its size is read before Dalamud decodes it.

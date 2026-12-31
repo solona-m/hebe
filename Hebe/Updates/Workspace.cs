@@ -1,9 +1,6 @@
 namespace Hebe.Updates;
 
-/// <summary>
-/// The hidden .hebe folder in the mod folder. "tmp" is being unpacked, "new" is complete, "old" is a whole version set
-/// aside, and "trash" is being deleted. Files are only ever deleted inside "trash" and "tmp", so whatever is in "old" is whole.
-/// </summary>
+/// <summary>The hidden .hebe folder: "tmp" is being unpacked, "new" complete, "old" set aside, "trash" being deleted. Files are deleted only in "trash" and "tmp".</summary>
 public sealed class Workspace(string modRoot)
 {
     public string ModRoot { get; } = modRoot;
@@ -38,7 +35,7 @@ public sealed class Workspace(string modRoot)
 
     public bool ToTrash(string path) => !Directory.Exists(path) || Move(path, Path.Combine(Root, "trash", Guid.NewGuid().ToString("N")));
 
-    /// <summary>Deletes what is in "trash", and with <paramref name="staged"/> what a stopped download left. Slow: not on the game thread.</summary>
+    /// <summary>Deletes "trash", and with <paramref name="staged"/> what a stopped download left. Slow: not on the game thread.</summary>
     public void Clean(bool staged)
     {
         foreach (var sub in staged ? new[] { "trash", "tmp", "new" } : ["trash"])
@@ -64,10 +61,7 @@ public sealed class Workspace(string modRoot)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>
-    /// When anything in the folder was last written, up to <paramref name="now"/>: a date in the future says nothing. A
-    /// folder that can't be read through counts as written now.
-    /// </summary>
+    /// <summary>When anything in the folder was last written, ignoring future dates. Now, when it can't be read through.</summary>
     public static DateTime LastWritten(string path, DateTime now)
     {
         try

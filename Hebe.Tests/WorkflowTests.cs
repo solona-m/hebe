@@ -8,10 +8,7 @@ using Xunit;
 
 namespace Hebe.Tests;
 
-/// <summary>
-/// The release workflows publish to every user, so their guards are pinned here (docs/adr/0001-releases-and-listing.md, after Milieu's ADR 0007). Text checks run on the
-/// lines outside comments, so a "why" comment may name what a workflow never does.
-/// </summary>
+/// <summary>Pins the guards of the workflows that release to every user (ADR 0001). Comments are ignored.</summary>
 public class WorkflowTests
 {
     private const string Quick = "dotnet test Hebe.Tests/Hebe.Tests.csproj -c Release --filter \"Speed!=Slow\"";
@@ -98,7 +95,7 @@ public class WorkflowTests
         return result;
     }
 
-    /// <summary>The <c>run:</c> blocks of a workflow: an inline <c>run: cmd</c>, or the lines indented deeper than <c>run: |</c>.</summary>
+    /// <summary>The <c>run:</c> blocks of a workflow.</summary>
     internal static List<List<string>> RunBlocks(IEnumerable<string> lines)
     {
         var code = NonCommentLines(lines).Select(l => l.TrimEnd()).ToList();
@@ -129,14 +126,10 @@ public class WorkflowTests
 
     private static readonly Regex NativeStatement = new(@"^\s*(\$[\w:]+\s*=\s*)?\(*\s*(git|dotnet|&)\s");
 
-    /// <summary>A check that names the failure first and then really exits: <c>if ($LASTEXITCODE -ne 0) { ...; exit 1 }</c>.</summary>
+    /// <summary><c>if ($LASTEXITCODE -ne 0) { ...; exit 1 }</c></summary>
     private static readonly Regex NamedExitCheck = new(@"^if \(\$LASTEXITCODE -ne 0\) \{.*;\s*exit\s+(1|\$LASTEXITCODE)\s*\}$");
 
-    /// <summary>
-    /// Native commands in statement position (incl. assignments) that are neither the block's last line nor followed
-    /// by an exit-code check. pwsh carries on past a failing native command, so those would be silently ignored.
-    /// A command used only inside an <c>if (...)</c> condition doesn't match (it fails closed).
-    /// </summary>
+    /// <summary>Native commands that are neither last in the block nor followed by an exit-code check: pwsh carries on when they fail.</summary>
     internal static List<string> UncheckedNativeCommands(List<string> block)
     {
         var bad = new List<string>();
@@ -393,8 +386,7 @@ public class WorkflowTests
     [Fact] // [AC-hebe-core-12]
     public void No_github_context_is_interpolated_into_scripts()
     {
-        // ${{ github.* }} is pasted into the script text before pwsh parses it, so a crafted ref name would become
-        // code; scripts read $env:GITHUB_REF_NAME and friends instead.
+        // ${{ github.* }} is pasted in before pwsh parses it, so a crafted ref name would run as code
         foreach (var name in AllWorkflows())
             foreach (var block in RunBlocks(Raw(name)))
                 foreach (var line in block)
@@ -442,6 +434,21 @@ public class WorkflowTests
             Assert.Contains("Dalamud.dll", text);
             Assert.Contains("DalamudApiLevel", text);
         }
+    }
+
+    [Fact] // [AC-sources-12]
+    public void Dalamud_IsPinnedAndHashed()
+    {
+        foreach (var name in AllWorkflows())
+        {
+            var code = Code(name);
+            var get = IndexOf(code, "& ./tools/get-dalamud.ps1 -Folder dalamud_dist");
+            Assert.True(get >= 0 && code[get + 1].Trim() == ExitCheck, name);
+            Assert.DoesNotContain("dalamud-distrib", CodeText(name));   // the address is in one place only
+        }
+        string script = Repo.Read("tools/get-dalamud.ps1");
+        Assert.Matches(@"\$Url = 'https://raw\.githubusercontent\.com/goatcorp/dalamud-distrib/[0-9a-f]{40}/latest\.zip'", script);
+        Assert.Matches(@"\$Sha256 = '[0-9a-f]{64}'", script);
     }
 
     [Fact] // [AC-hebe-core-12]

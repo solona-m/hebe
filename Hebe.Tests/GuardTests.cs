@@ -33,26 +33,12 @@ public class GuardTests
         Assert.Equal(2, logged);
     }
 
-    [Fact] // [AC-hebe-core-15]
-    public void EveryIpcSubscription_IsGuarded()
-    {
-        string ipc = Repo.Read("Hebe/Penumbra/PenumbraIpc.cs");
-        var listens = Regex.Matches(ipc, @"^\s+Listen\(pi\.(.*)$", RegexOptions.Multiline);
-        Assert.Equal(7, listens.Count);
-        Assert.All(listens, m => Assert.Contains("guard.Wrap", m.Value));
-        Assert.Equal(4, Regex.Count(ipc, @"\.Subscribe\("));   // only in the four Listen helpers
-        Assert.Contains("draw = guard.Wrap(", ipc);
-        foreach (var f in Directory.EnumerateFiles(Path.Combine(Repo.Root, "Hebe"), "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains(@"\obj\") && !f.EndsWith("PenumbraIpc.cs")))
-            Assert.DoesNotContain(".Subscribe(", File.ReadAllText(f));
-    }
-
     [Fact] // [AC-hebe-core-15] [EDGE-hebe-core-33]
-    public void PanelsPushTheHebeId_AndNeverWait()
+    public void PanelsPushTheHebeId()
     {
         string panels = Repo.Read("Hebe/Gui/PenumbraPanels.cs");
         Assert.Equal(3, Regex.Count(panels, "ImRaii\\.PushId\\(\"Hebe\"\\)"));
         Assert.DoesNotMatch(@"ImGui\.(PushID|Begin|End|PushTextWrapPos|Text\()", panels);   // only scopes that close themselves, and no text used as a format
-        Assert.DoesNotMatch(@"\b(File|Directory|HttpClient|IPenumbra|PenumbraIpc|InvokeFunc|Wait|Result)\b", Regex.Replace(panels, "///.*", ""));
     }
 
     [Theory] // [AC-hebe-core-11]

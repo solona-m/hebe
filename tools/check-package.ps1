@@ -1,10 +1,7 @@
-# Pre-publish check, run by the release workflows (and optionally by hand). Runs under Windows
-# PowerShell 5.1 and pwsh. Every failure writes one line naming the check, then exits 1; nothing is ever
-# swallowed. PackageCheckScriptTests runs this against synthetic zips.
+# Checks a package before it is published. Runs under Windows PowerShell 5.1 and pwsh; a failure names the check and exits 1.
+# It refuses uncommitted changes, which the version (yyMM.<commit count>) wouldn't show.
 #
 #   & ./tools/check-package.ps1 -Zip latest.zip -Version 2612.12.0.0 -Changelog $env:Changelog -MaxBytes 1MB
-#
-# It refuses uncommitted changes: the version (yyMM.<commit count>) can't tell a dirty build from the commit.
 param(
     [Parameter(Mandatory = $true)][string]$Zip,
     [Parameter(Mandatory = $true)][string]$Version,
@@ -22,7 +19,7 @@ function Fail([string]$check, [string]$message) {
     exit 1
 }
 
-# CRLF and LF compare equal, surrounding whitespace is ignored, and $null, a missing key and "" are all "".
+# CRLF equals LF, and $null, a missing key and "" are all "".
 function Normalize($value) {
     return (([string]$value) -replace "`r`n", "`n").Trim()
 }
@@ -39,6 +36,7 @@ $full = (Resolve-Path -LiteralPath $Zip).Path
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $entries = @()
 $manifestText = $null
+$dllText = ''
 $archive = [System.IO.Compression.ZipFile]::OpenRead($full)
 try {
     foreach ($e in $archive.Entries) {
@@ -47,12 +45,16 @@ try {
             $reader = New-Object System.IO.StreamReader($e.Open(), [System.Text.Encoding]::UTF8)
             try { $manifestText = $reader.ReadToEnd() } finally { $reader.Dispose() }
         }
+        if ($e.FullName -ceq 'Hebe.dll') {
+            $reader = New-Object System.IO.StreamReader($e.Open(), [System.Text.Encoding]::GetEncoding(28591))
+            try { $dllText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        }
     }
 } finally {
     $archive.Dispose()
 }
 
-# Size first: a bloated package (stray files slipping in) is the likeliest regression.
+# First, since stray files are the likeliest mistake.
 $size = (Get-Item -LiteralPath $full).Length
 if ($size -gt $MaxBytes) {
     $largest = ($entries | Sort-Object Length -Descending | Select-Object -First 10 |
@@ -62,7 +64,8 @@ if ($size -gt $MaxBytes) {
 
 if ($null -eq $manifestText) { Fail 'Hebe.json' 'there is no Hebe.json at the root of the zip' }
 if (-not ($entries | Where-Object { $_.Name -ceq 'Hebe.dll' })) { Fail 'Hebe.dll' 'there is no Hebe.dll at the root of the zip' }
-# Files that must never ship: runtime assemblies .NET already has. Hebe uses no packages at all.
+if ($dllText.Contains('Hebe.TestHarness')) { Fail 'test harness' 'Hebe.dll was built with the test harness; build with CI=true' }
+# Hebe uses no packages, and .NET already has these.
 $stray = @($entries | Where-Object {
     $leaf = ($_.Name -split '/')[-1]
     $leaf -like 'System.*.dll' -or $leaf -ieq 'Microsoft.Win32.Registry.dll'

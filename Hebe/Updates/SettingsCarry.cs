@@ -1,14 +1,12 @@
+using Hebe.Core;
+
 namespace Hebe.Updates;
 
 public sealed record SettingWrite(string Group, IReadOnlyList<string> Options);
 
-/// <summary>A choice the new version has no place for. A null option: nothing was ticked, and the group now always has one chosen.</summary>
-public sealed record LostChoice(string Group, string? Option);
-
 /// <summary>
-/// Carries one collection's choices to the new version by group and option NAME. Penumbra keeps them by group name but
-/// by option position, so a moved option would otherwise become its neighbour. Options new to a group the player had stay
-/// off; a new group, and a group where nothing the player chose is left, gets the pack's default.
+/// Carries one collection's choices over by option NAME: Penumbra goes by position, so a moved option would become its neighbour. New
+/// options stay off; a new group, or one with none of the choices left, gets the default.
 /// </summary>
 public static class SettingsCarry
 {

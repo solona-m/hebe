@@ -4,19 +4,23 @@ The feed and the rules for reading it are solona.art's contract (`updates.json`,
 
 | Part | Does |
 |---|---|
-| `Sources/` | `IUpdateSource`: a site, its own default mode, matching and downloading. `SolonaArtSource` is the only one. `HttpFetcher` reads from https://solona.art and nowhere else. |
-| `Updates/InstalledMods`, `OtherManagers` | Reads the mods. Of Heliosphere's only Solona's own get in, as copies (ADR 0004). |
-| `Updates/UpdateRules`, `VersionText` | When a pack is newer, and when it may take a Heliosphere copy's place. |
-| `Updates/PackUnpacker`, `PackPaths` | Checks and unpacks a pack. |
+| `Core/` | `IUpdateSource`: a site, its default mode, matching, downloading, pictures. What a site offers and a mod is. |
+| `Sources/` | The sites. `SolonaArtSource` is the only one. `HttpFetcher` reads from its site's own hosts and nowhere else (ADR 0005). |
+| `Settings/` | `hebe.json`: loading, saving, older versions. |
+| `Updates/InstalledMods`, `OtherManagers` | Reads the mods. Of Heliosphere's only those of a site's own author get in, as copies (ADR 0004). |
+| `Updates/UpdateRules`, `Decision`, `VersionText` | The one rule: what happens to a mod, and what its page may offer. |
+| `Updates/PackPreparer`, `PackUnpacker`, `PackPaths` | Downloads, checks and unpacks a pack. |
 | `Updates/ModSwap`, `SwapJournal`, `Workspace` | Puts it in place, undoes it, recovers after a crash (ADR 0002). |
 | `Updates/SettingsCarry`, `ModGroups` | Options by group and option name: what is carried over, and what would be lost. |
-| `Updates/Updater` | The order of the steps, one download at a time. |
-| `Gui/Pictures`, `PictureFit`, `Sources/Picture`, `JpegSize` | The picture on a mod's page: fetched when it is opened, checked, kept in Hebe's folder (ADR 0003). `ModViews` decides when it says "Update available". |
-| `Penumbra/`, `Gui/` | Penumbra's calls, all callbacks guarded, and what is drawn in its window. |
+| `Updates/Updater`, `SourceChecks`, `UpdateJob` | The order of the steps; each site's checks; one download at a time. |
+| `Updates/ViewBuilder`, `ModViews` | What the page and the settings show. |
+| `Gui/` | Draws it. `Pictures`, `PictureFit`, `JpegSize`: a mod's picture, fetched when its page is opened, checked, kept (ADR 0003). |
+| `Penumbra/` | Penumbra's calls, all callbacks guarded. |
+| `TestHarness/` | QA in the game, developers' builds only (ADR 0006). |
 
 ## Checks in the game
 
-These can't be tested outside the game. 1 to 4 and 9 must pass before Hebe is listed.
+These can't be tested outside the game. The test harness does 2, 3, 10, 11 and 21 on mods of its own. 1 to 4 and 9 must pass before Hebe is listed.
 
 1. With nothing set up, an outdated solona.art mod updates by itself and one notification shows.
 2. In two collections, options survive a pack whose groups moved and one that lost a group. The mod still shows on the character and

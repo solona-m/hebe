@@ -1,4 +1,4 @@
-using Hebe.Sources;
+using Hebe.Core;
 using Hebe.Updates;
 using Xunit;
 
@@ -7,7 +7,7 @@ namespace Hebe.Tests;
 public class RuleTests
 {
     private static Offer Offer(string version = "1.2.0", string sha = FeedTests.Sha1, bool auto = true) =>
-        new("iris", "iris", "Iris", "Solona", version, 1000, sha, auto, "https://solona.art/mods/iris/");
+        new("solona.art", "iris", "iris", "Iris", "Solona", version, 1000, sha, auto, "https://solona.art/mods/iris/");
 
     [Theory] // [EDGE-hebe-core-6]
     [InlineData("1.1", "1.1.0", 0)]
@@ -59,7 +59,7 @@ public class RuleTests
     public void CanMove_BothVersions(string marker, string meta, bool expected)
     {
         var mod = new InstalledMod("f", "n", "Solona", meta, "");
-        Assert.Equal(expected, UpdateRules.CanMove(mod with { Heliosphere = new("id", "n", marker, "sha") }, Offer()));
+        Assert.Equal(expected, UpdateRules.CanMove(mod with { Heliosphere = new("solona.art", "id", "n", marker, "sha") }, Offer()));
         Assert.False(UpdateRules.CanMove(mod, Offer()));
     }
 
@@ -72,12 +72,17 @@ public class RuleTests
     [Fact] // [AC-hebe-core-10]
     public void HiddenEntry_NeverAsksAboutAuthor() => Assert.False(UpdateRules.AsksAuthor("Someone", Offer() with { Author = "" }));
 
-    [Fact] // [AC-hebe-core-2]
-    public void EffectiveMode_ModThenSourceThenDefault()
+    [Fact] // [AC-hebe-core-1] [AC-hebe-core-2]
+    public void ModsChoice_ThenTheSites()
     {
-        Assert.Equal(UpdateMode.Automatic, UpdateRules.Effective(null, null, UpdateMode.Automatic));
-        Assert.Equal(UpdateMode.NotifyOnly, UpdateRules.Effective(null, null, UpdateMode.NotifyOnly));
-        Assert.Equal(UpdateMode.NotifyOnly, UpdateRules.Effective(null, UpdateMode.NotifyOnly, UpdateMode.Automatic));
-        Assert.Equal(UpdateMode.Never, UpdateRules.Effective(UpdateMode.Never, UpdateMode.NotifyOnly, UpdateMode.Automatic));
+        UpdateMode Mode(UpdateMode? mod, UpdateMode site)
+        {
+            var one = new InstalledMod("m", "Iris", "Solona", "1", "");
+            return UpdateRules.Decide(new RuleInput(one, new MatchResult.Found(Offer()), new() { Choice = mod }, null, new Dictionary<string, UpdateMode> { ["solona.art"] = site }, false, default)).Mode;
+        }
+        Assert.Equal(UpdateMode.Automatic, Mode(null, UpdateMode.Automatic));
+        Assert.Equal(UpdateMode.NotifyOnly, Mode(null, UpdateMode.NotifyOnly));
+        Assert.Equal(UpdateMode.Never, Mode(UpdateMode.Never, UpdateMode.Automatic));
+        Assert.Equal(UpdateMode.Automatic, Mode(UpdateMode.Automatic, UpdateMode.NotifyOnly));
     }
 }

@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace Hebe.Sources;
+namespace Hebe.Gui;
 
 /// <summary>Reads a JPEG's size from its frame header without decoding it, so nothing else is ever handed to a decoder.</summary>
 public static class JpegSize

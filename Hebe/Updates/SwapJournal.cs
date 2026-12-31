@@ -25,6 +25,10 @@ public sealed record SwapRecord(string ModRoot, string Folder, SwapStage Stage, 
     public string? HeliosphereId { get; init; }
     public string? MarkerSha { get; init; }
 
+    /// <summary>The site the pack is from, and its name there. Null in a journal of 2612.32 or older.</summary>
+    public string? Source { get; init; }
+    public string? Key { get; init; }
+
     /// <summary>The names are used as paths, so a record from a damaged file must not lead anywhere else.</summary>
     public bool IsSane() => ModRoot is { Length: > 0 } && Path.IsPathFullyQualified(ModRoot) && Folder != null && PackPaths.IsFolderIn(ModRoot, Folder)
                             && FeedSha != null && OldName != null && NewVersion != null && ListPath != null && Collections != null && Enum.IsDefined(Stage)
@@ -33,7 +37,7 @@ public sealed record SwapRecord(string ModRoot, string Folder, SwapStage Stage, 
 
 public enum JournalState { None, Good, Damaged, InUse }
 
-/// <summary>The one journal file. A write is flushed to disk before it replaces the old one, so a failed write changes nothing.</summary>
+/// <summary>The one journal file. Flushed to disk before it replaces the old one, so a failed write changes nothing.</summary>
 public sealed class SwapJournal(string file)
 {
     public bool Exists => File.Exists(file);
@@ -55,7 +59,7 @@ public sealed class SwapJournal(string file)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>A file that is only in use is <see cref="JournalState.InUse"/>, never taken for damaged: it holds the player's settings.</summary>
+    /// <summary>A file in use is <see cref="JournalState.InUse"/>, not damaged: it holds the player's settings.</summary>
     public (JournalState State, SwapRecord? Record) Load()
     {
         if (!Exists) return (JournalState.None, null);

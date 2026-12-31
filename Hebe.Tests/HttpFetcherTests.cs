@@ -1,7 +1,7 @@
 using System.Net;
+using Hebe.Core;
 using Hebe.Sources;
 using Hebe.Tests.Support;
-using Hebe.Updates;
 using Xunit;
 
 namespace Hebe.Tests;
@@ -15,7 +15,7 @@ public class HttpFetcherTests
                                                       TimeSpan? stall = null)
     {
         using var t = new TempFolder();
-        using var fetcher = new HttpFetcher(http, stall);
+        using var fetcher = new HttpFetcher(SolonaArtSource.Hosts, http, stall);
         try
         {
             await fetcher.Download(new Uri(address), t["pack"], size, sha ?? PackBuilder.Sha(Body), null, default);
@@ -83,11 +83,11 @@ public class HttpFetcherTests
             ok.Headers.ETag = new("\"abc\"");
             return ok;
         });
-        using var f = new HttpFetcher(http);
+        using var f = new HttpFetcher(SolonaArtSource.Hosts, http);
         var address = new Uri("https://solona.art/updates.json");
         Assert.Equal(Body, await f.GetIfChanged(address, 100, default));
         Assert.Null(await f.GetIfChanged(address, 100, default));
-        using var small = new HttpFetcher(new FakeHttp(_ => FakeHttp.Bytes(new byte[101])));
+        using var small = new HttpFetcher(SolonaArtSource.Hosts, new FakeHttp(_ => FakeHttp.Bytes(new byte[101])));
         await Assert.ThrowsAsync<UpdateException>(() => small.GetIfChanged(address, 100, default));
         Assert.All(http.Requests, r => { Assert.False(r.Headers.Contains("Cookie")); Assert.StartsWith("Hebe/", r.Headers.UserAgent.ToString()); });
     }
@@ -97,7 +97,7 @@ public class HttpFetcherTests
     {
         async Task<UpdateProblem?> Get(FakeHttp http, string address = "https://solona.art/img/iris/0-480.jpg?v=0123abcd")
         {
-            using var f = new HttpFetcher(http);
+            using var f = new HttpFetcher(SolonaArtSource.Hosts, http);
             try { Assert.Equal(Body, await f.Get(new Uri(address), 4, default)); return null; }
             catch (UpdateException e) { return e.Problem; }
         }
@@ -123,7 +123,7 @@ public class HttpFetcherTests
             ok.Headers.ETag = new(r.RequestUri!.AbsolutePath == "/updates.json" ? "\"feed\"" : "\"picture\"");
             return ok;
         });
-        using var f = new HttpFetcher(http);
+        using var f = new HttpFetcher(SolonaArtSource.Hosts, http);
         await f.GetIfChanged(new Uri("https://solona.art/updates.json"), 100, default);
         await f.Get(new Uri("https://solona.art/img/x.jpg"), 100, default);
         await f.GetIfChanged(new Uri("https://solona.art/updates.json"), 100, default);
@@ -139,4 +139,16 @@ public class HttpFetcherTests
     [Fact] // [EDGE-hebe-core-14]
     public async Task ConnectionLostInTheBody_IsTheNetworksFault() => Assert.Equal(UpdateProblem.Network, await Problem(
         new FakeHttp(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new CutStream()) })));
+
+    [Fact] // [AC-sources-7] [EDGE-sources-17]
+    public async Task OnlyTheSitesOwnHosts()
+    {
+        var http = new FakeHttp(r => r.RequestUri!.Host == "one.site" ? FakeHttp.Redirect("https://two.site/x") : FakeHttp.Bytes(Body));
+        using var one = new HttpFetcher(["one.site"], http);
+        var e = await Assert.ThrowsAsync<UpdateException>(() => one.Get(new Uri("https://one.site/x"), 100, default));
+        Assert.Equal(UpdateProblem.UnsafeAddress, e.Problem);
+        Assert.Single(http.Requests);
+        using var both = new HttpFetcher(["one.site", "two.site"], http);
+        Assert.Equal(Body, await both.Get(new Uri("https://one.site/x"), 100, default));
+    }
 }

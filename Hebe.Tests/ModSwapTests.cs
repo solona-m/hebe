@@ -1,6 +1,7 @@
 using System.Diagnostics;
-using Hebe.Tests.Support;
+using Hebe.Core;
 using Hebe.Updates;
+using Hebe.Tests.Support;
 using Xunit;
 
 namespace Hebe.Tests;
@@ -43,7 +44,7 @@ public partial class ModSwapTests
 
         public ModSwap Make()
         {
-            var s = new ModSwap(Sim, Journal, () => Now, _ => { }, _ => Sleeps++, at => { if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
+            var s = new ModSwap(Sim, FakeSite.Managers, Journal, () => Now, _ => { }, _ => Sleeps++, at => { if (at == StopAt) { StopAt = null; throw new SwapStopped(); } });
             s.Installed += r => Said.Add("installed " + r.FeedSha);
             s.Undone += (f, why) => Said.Add("undone");
             s.Stuck += (f, why) => Said.Add("stuck");
@@ -55,7 +56,7 @@ public partial class ModSwapTests
             pack ??= New();
             Space.Create();
             pack.Folder(Space.New(FolderName));
-            return Swap.Start(Space, FolderName, PackMeta.OfFolder(Space.New(FolderName))!, "sha");
+            return Swap.Start(Space, FolderName, PackMeta.OfFolder(Space.New(FolderName))!, PackBuilder.Offer("sha"), scan: FolderScan.Of(Space.Mod(FolderName), () => Now));
         }
 
         public void Run(int seconds = 30) { for (int i = 0; i < seconds * 4 && Swap.Busy; i++) { Swap.Tick(); Now = Now.AddMilliseconds(250); } }
@@ -99,7 +100,7 @@ public partial class ModSwapTests
     public void FewerOrNoGroups_ModStaysInEffect()
     {
         using var w = new World();
-        Assert.Equal(SwapStart.Started, w.Start());
+        Assert.IsType<SwapStart.Started>(w.Start());
         w.Run();
         w.AssertNew();
         Assert.Equal(["installed sha"], w.Said);
@@ -210,7 +211,7 @@ public partial class ModSwapTests
         World.New().Folder(w.Space.New(Folder));
         var meta = PackMeta.OfFolder(w.Space.New(Folder))!;
         using (File.OpenRead(Path.Combine(w.Space.New(Folder), "new.txt")))
-            Assert.Equal(SwapStart.Started, w.Swap.Start(w.Space, Folder, meta, "sha"));
+            Assert.IsType<SwapStart.Started>(w.Swap.Start(w.Space, Folder, meta, PackBuilder.Offer("sha")));
         Assert.True(w.IsOld);   // without a single Tick
         Assert.Equal(2, w.Sleeps);
         w.Run();
@@ -235,7 +236,7 @@ public partial class ModSwapTests
     public void OpenFile_ChangesNothing()
     {
         using var w = new World();
-        using (File.OpenRead(Path.Combine(w.Space.Mod(Folder), "old.txt"))) Assert.Equal(SwapStart.InUse, w.Start());
+        using (File.OpenRead(Path.Combine(w.Space.Mod(Folder), "old.txt"))) Assert.IsType<SwapStart.InUse>(w.Start());
         w.AssertOld();
         Assert.False(w.Swap.Busy);
         Assert.Empty(w.Sim.Writes);
@@ -248,7 +249,7 @@ public partial class ModSwapTests
         using var w = new World();
         Directory.Move(w.Space.Mod(Folder), w.Temp["elsewhere"]);
         using (var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{w.Space.Mod(Folder)}\" \"{w.Temp["elsewhere"]}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!) p.WaitForExit();
-        Assert.Equal(SwapStart.NotOurs, w.Start());
+        Assert.IsType<SwapStart.NotOurs>(w.Start());
         Assert.True(File.Exists(Path.Combine(w.Temp["elsewhere"], "old.txt")));
         Directory.Delete(w.Space.Mod(Folder));
     }
@@ -257,18 +258,18 @@ public partial class ModSwapTests
     public void HeliosphereTakesOver_AtTheRename()
     {
         using var w = new World();
-        var swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        var swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (at == "old set aside") File.WriteAllText(Path.Combine(w.Space.Old(Folder), "heliosphere.json"), "{}");
         });
         w.Space.Create();
         World.New().Folder(w.Space.New(Folder));
-        Assert.Equal(SwapStart.NotOurs, swap.Start(w.Space, Folder, PackMeta.OfFolder(w.Space.New(Folder))!, "sha"));
+        Assert.IsType<SwapStart.NotOurs>(swap.Start(w.Space, Folder, PackMeta.OfFolder(w.Space.New(Folder))!, PackBuilder.Offer("sha")));
         Assert.True(w.IsOld);
         Assert.False(swap.Busy);
         Assert.Empty(w.Sim.Writes);
         Assert.DoesNotContain("deleted " + Folder, w.Sim.Events);
-        Assert.Equal(SwapStart.NotOurs, w.Start());   // and from then on at the first look
+        Assert.IsType<SwapStart.NotOurs>(w.Start());   // and from then on at the first look
     }
 
     [Theory] // [EDGE-hebe-core-46]
@@ -339,7 +340,7 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        var swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "added") hold = File.OpenRead(w.Temp[@"config\journal.json"]); });
+        var swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "added") hold = File.OpenRead(w.Temp[@"config\journal.json"]); });
         swap.Installed += _ => w.Said.Add("installed");
         swap.Stuck += (_, why) => w.Said.Add("stuck " + why);
         w.Swap = swap;
@@ -371,11 +372,11 @@ public partial class ModSwapTests
     {
         using var w = new World();
         w.Start();
-        Assert.Equal(SwapStart.Wait, w.Start());
+        Assert.IsType<SwapStart.Wait>(w.Start());
         w.Run(5);
-        Assert.Equal(SwapStart.Wait, w.Start());
+        Assert.IsType<SwapStart.Wait>(w.Start());
         w.Run();
-        Assert.Equal(SwapStart.Started, w.Start());
+        Assert.IsType<SwapStart.Started>(w.Start());
     }
 
     [Fact] // [EDGE-hebe-core-55]
@@ -578,7 +579,7 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (at == "added") hold = new FileStream(Path.Combine(w.Space.Mod(Folder), "meta.json"), FileMode.Open, FileAccess.Read, FileShare.None);
         });
@@ -595,7 +596,7 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "swapped") hold = File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt")); });
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at => { if (at == "swapped") hold = File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt")); });
         w.Start();
         w.Run(30);
         w.Sim.Choose(w.Sim.A, Folder, false, 1, ("Size", ["Tiny"]));
@@ -636,13 +637,13 @@ public partial class ModSwapTests
     {
         using var w = new World();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (at != "old set aside") return;
             File.WriteAllText(Path.Combine(w.Space.Old(Folder), "heliosphere.json"), "{}");
             hold = File.OpenRead(Path.Combine(w.Space.Old(Folder), "old.txt"));
         });
-        Assert.Equal(SwapStart.NotOurs, w.Start());
+        Assert.IsType<SwapStart.NotOurs>(w.Start());
         w.Run(3);
         hold!.Dispose();
         w.Run();
@@ -662,7 +663,7 @@ public partial class ModSwapTests
         using var w = new World();
         var said = new List<UpdateProblem>();
         FileStream? hold = null;
-        w.Swap = new ModSwap(w.Sim, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
+        w.Swap = new ModSwap(w.Sim, FakeSite.Managers, w.Journal, () => w.Now, _ => { }, _ => { }, at =>
         {
             if (wrong == "in use" && at == "dropped") hold = File.OpenRead(Path.Combine(w.Space.New(Folder), "new.txt"));
         });
@@ -774,5 +775,25 @@ public partial class ModSwapTests
         Until(w, "swapped");
         w.Journal.Save(w.Journal.Load().Record! with { ModRoot = "C:\\mods\0" });
         Assert.Equal(JournalState.Damaged, w.Journal.Load().State);
+    }
+
+    [Fact] // [AC-sources-9] [EDGE-sources-6]
+    public void JournalFrom2612_32_Finishes()
+    {
+        using var w = new World();
+        SwapRecord? done = null;
+        Until(w, "swapped");
+        string root = System.Text.Json.JsonSerializer.Serialize(w.Space.ModRoot), a = w.Sim.A.Id.ToString();
+        File.WriteAllText(w.Temp[@"config\journal.json"], $$$"""
+            {"ModRoot":{{{root}}},"Folder":"{{{Folder}}}","Stage":1,"FeedSha":"sha","OldName":"Iris","NewVersion":"2.0.0","ListPath":"","ListNameIsDefault":true,
+             "Collections":[{"Id":"{{{a}}}","Settings":{"Enabled":true,"Priority":7,"Options":{"Size":["Large"],"Gone":["X"],"Parts":["Belt"] } } }],"Restored":false,"HeliosphereId":null,"MarkerSha":null}
+            """);
+        w.Sim = w.Sim.Restart();
+        w.Swap = w.Make();
+        w.Swap.Installed += r => done = r;
+        Assert.True(w.Swap.Recover());
+        w.Run();
+        w.AssertNew();
+        Assert.Equal(("sha", null, null), (done!.FeedSha, done.Source, done.Key));   // the updater takes that for the first site
     }
 }

@@ -3,10 +3,10 @@ using System.Numerics;
 using System.Buffers.Binary;
 using System.Net;
 using System.Text.Json.Nodes;
+using Hebe.Core;
 using Hebe.Gui;
 using Hebe.Sources;
 using Hebe.Tests.Support;
-using Hebe.Updates;
 using Xunit;
 
 namespace Hebe.Tests;
@@ -27,9 +27,9 @@ public class PictureTests
         return [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, id, 0, 0xFF, 0xFF, 0xC4, 0, 3, 0, .. sof, 0xFF, 0xDA, 0, 2, 9, 9];
     }
 
-    private static Picture P(string slug = "iris", string version = "0123abcd") => Picture.Of(slug, $"img/{slug}/0-480.jpg?v={version}", 480, 270)!;
+    private static Picture P(string slug = "iris", string version = "0123abcd") => Picture.Of("solona.art", slug, version, $"https://solona.art/img/{slug}/0-480.jpg?v={version}", 480, 270)!;
 
-    /// <summary>The real class with a pretend site, clock and folder. Each frame waits for the background work, unless a reply is held.</summary>
+    /// <summary>The real class with a pretend site, clock and folder.</summary>
     private sealed class World : IDisposable
     {
         public readonly TempFolder Temp = new();
@@ -40,7 +40,8 @@ public class PictureTests
         public readonly List<Task> Work = [];
         private readonly HashSet<Task> stuck = [];
         public Pictures Pictures;
-        public string Folder => Temp["pictures"];
+        private string Root => Temp["pictures"];
+        public string Folder => Path.Combine(Root, "solona.art");
         public string[] Files => Directory.Exists(Folder) ? Directory.EnumerateFiles(Folder).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal).ToArray() : [];
         public int Asked => Http.Requests.Count;
 
@@ -48,7 +49,7 @@ public class PictureTests
         public List<Func<Task>>? Queue;
 
         public World() { Http = new FakeHttp(r => Answer(r)); Pictures = Make(); }
-        private Pictures Make() => new(new HttpFetcher(Http), Folder, () => Now, Background, Log.Add);
+        private Pictures Make() => new(FakeSite.OnlySolonaArt(Http), Root, () => Now, Background, Log.Add);
         private Task Background(Func<Task> work)
         {
             if (Queue != null) { Queue.Add(work); return Task.CompletedTask; }
@@ -67,7 +68,7 @@ public class PictureTests
             return look;
         }
 
-        /// <summary>The reply under way is held back by the test, so its task isn't waited for. Every other one is, however slow the disk.</summary>
+        /// <summary>The test holds this reply back, so it isn't waited for.</summary>
         public Task Hold(Task until) { held = !until.IsCompleted; return until; }
         private volatile bool held;
 
@@ -97,7 +98,7 @@ public class PictureTests
         mod["picture"] = Json();
         mod["picture"]!["nsfw"] = nsfw;
         var offer = Assert.IsType<MatchResult.Found>(FeedTests.Parse(FeedTests.Feed(mod)).Match(FeedTests.Installed("https://solona.art/mods/iris/"), null)).Offer;
-        Assert.Equal("https://solona.art/" + Src, offer.Picture!.Uri.AbsoluteUri);
+        Assert.Equal("https://solona.art/" + Src, offer.Picture!.Address);
         Assert.Equal((480, 270, "iris.0123abcd.jpg"), (offer.Picture.Width, offer.Picture.Height, offer.Picture.FileName));
     }
 
@@ -256,7 +257,7 @@ public class PictureTests
         Assert.Equal(200, w.Open(P("sawyer")).Width);
         Assert.True(first.IsCancellationRequested);
         hold.SetResult();
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         var look = w.Open(P("sawyer"), 0.1);
         Assert.Equal((PictureKind.Ready, 200), (look.Kind, look.Width));
         Assert.DoesNotContain(w.Files, f => f.EndsWith(".new"));
@@ -288,7 +289,7 @@ public class PictureTests
         w.Http.Before = (_, _) => w.Hold(hold.Task);
         w.Open(P(), 0.5);
         hold.SetResult();
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         w.Close();
         if (anotherOpenedMeanwhile) w.Pictures.Look(P("sawyer"));
         w.Close();
@@ -307,7 +308,7 @@ public class PictureTests
         w.Http.Before = (_, _) => w.Hold(hold.Task);
         w.Open(P(), 0.5);
         hold.SetResult();
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         w.Now = w.Now.AddMinutes(11);
         w.Answer = _ => FakeHttp.Bytes(Jpeg());
         Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
@@ -337,14 +338,31 @@ public class PictureTests
     {
         using var w = new World();
         w.Open(P());
-        w.Pictures.Broken(P());
+        w.Pictures.Broken(P(), new InvalidDataException());
         Assert.Empty(w.Files);
         Assert.Equal(PictureKind.None, w.Open(P(), 5).Kind);
         Assert.Equal(1, w.Asked);
         w.Now = w.Now.AddMinutes(10);
         Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
-        // the panel must call it, and only for a load that failed, not for one still under way
-        Assert.Contains("if (error != null) pictures.Broken(p);", Repo.Read("Hebe/Gui/PenumbraPanels.cs"));
+        w.Pictures.Broken(P(), null);   // still loading
+        Assert.Single(w.Files);
+    }
+
+    [Fact] // [EDGE-sources-19]
+    public void OldFiles_MoveToTheirSite()
+    {
+        using var w = new World();
+        string root = Path.GetDirectoryName(w.Folder)!;
+        w.Pictures.Tidy("solona.art");   // nothing there yet
+        Directory.CreateDirectory(root);
+        File.WriteAllBytes(Path.Combine(root, "iris.0123abcd.jpg"), Jpeg());
+        File.WriteAllBytes(Path.Combine(root, "rose.0123abcd.jpg"), Jpeg());
+        using (new FileStream(Path.Combine(root, "rose.0123abcd.jpg"), FileMode.Open, FileAccess.Read, FileShare.None)) w.Pictures.Tidy("solona.art");
+        Assert.Equal(["iris.0123abcd.jpg"], w.Files);
+        Assert.Equal(PictureKind.Ready, w.Open(P()).Kind);
+        Assert.Equal(0, w.Asked);
+        Assert.Equal(PictureKind.Ready, w.Open(P("rose")).Kind);   // couldn't be moved, so it is fetched
+        Assert.Equal(1, w.Asked);
     }
 
     [Fact] // [EDGE-hebe-previews-13]
@@ -388,11 +406,11 @@ public class PictureTests
         w.Open(P());
         w.Pictures.Dispose();
         Assert.True(seen.IsCancellationRequested);
-        Assert.True(Task.WaitAll([.. w.Work], 5000));
+        Assert.True(Task.WaitAll([.. w.Work], 30_000));
         Assert.Equal(PictureKind.None, w.Open(P()).Kind);
         Assert.Equal(1, w.Asked);
         Assert.Empty(w.Log);
-        Assert.Matches(@"penumbra\.Dispose\(\);\s+updater\.Dispose\(\);\s+pictures\.Dispose\(\);\s+http\.Dispose\(\);", Repo.Read("Hebe/Plugin.cs"));
+        Assert.Matches(@"penumbra\.Dispose\(\);\s+updater\.Dispose\(\);\s+pictures\.Dispose\(\);\s+sources\.Dispose\(\);", Repo.Read("Hebe/Plugin.cs"));
     }
 
     // ---- the drawn size

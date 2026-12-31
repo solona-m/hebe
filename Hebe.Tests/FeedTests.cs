@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Hebe.Core;
 using Hebe.Sources;
-using Hebe.Updates;
 using Xunit;
 
 namespace Hebe.Tests;
@@ -36,7 +36,8 @@ public class FeedTests
         new("Iris - by Solona", name, author, version, website);
 
     private static MatchResult Copy(string name, string author, params JsonObject[] mods) =>
-        Parse(Feed(mods)).Match(Installed("https://heliosphere.app/mod/abcd", "[HS] " + name, author) with { Heliosphere = new("id", name, "1.0.0", "sha") }, "iris");
+        Parse(Feed(mods)).MatchCopy(Installed("https://heliosphere.app/mod/abcd", "[HS] " + name, author) with { Heliosphere = new("solona.art", "id", name, "1.0.0", "sha") }) is { } own
+            ? new MatchResult.Found(own) : new MatchResult.None();
 
     [Fact] // [AC-helio-redirect-1]
     public void Copy_MatchesByName()
@@ -204,7 +205,7 @@ public class FeedTests
             var root = new JsonObject { ["schema"] = 1, ["download"] = "https://solona.art/dl/{slug}?update=1", ["mods"] = mods, ["hidden"] = new JsonArray(), ["renames"] = new JsonObject() };
             return SolonaFeed.Parse(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
         }
-        double Best(SolonaFeed feed) => Enumerable.Range(0, 10).Min(_ =>
+        double Best(SolonaFeed feed) => Enumerable.Range(0, 50).Min(_ =>
         {
             var time = System.Diagnostics.Stopwatch.StartNew();
             Assert.All(library, m => Assert.IsType<MatchResult.Suggest>(feed.Match(m, null)));

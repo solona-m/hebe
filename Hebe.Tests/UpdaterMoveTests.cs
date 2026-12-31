@@ -1,8 +1,9 @@
 using System.Text.Json.Nodes;
+using Hebe.Core;
 using Hebe.Gui;
-using Hebe.Sources;
-using Hebe.Tests.Support;
+using Hebe.Settings;
 using Hebe.Updates;
+using Hebe.Tests.Support;
 using Xunit;
 
 namespace Hebe.Tests;
@@ -82,7 +83,7 @@ public partial class UpdaterTests
         var files = Directory.GetFiles(Path.Combine(s.Mods, Hs)).ToDictionary(f => f, File.ReadAllText);
         s.Updater.Update(Hs);
         s.Updater.Move(Hs, []);
-        s.Updater.Confirm(Hs, "iris");
+        s.Updater.Confirm(Hs, "solona.art", "iris");
         s.Run();
         Assert.Null(s.View(Hs));
         Assert.Equal(PictureKind.None, s.OpenPage(Hs).Kind);
@@ -265,6 +266,22 @@ public partial class UpdaterTests
         Assert.False(HasMarker(s));
         Assert.Equal("off 0 Size=Small", s.Sim.Describe(s.Sim.B, Hs));
         Assert.Empty(s.Config.Heliosphere[PackBuilder.IrisId].Held);
+    }
+
+    [Fact] // [EDGE-sources-40]
+    public void UnknownFieldsInALostChoice_ButtonStillMoves()
+    {
+        using var s = new Site().Publish("iris", NoLarge()).Install(Copy(), Hs);
+        Large(s);
+        s.Begin().Run();
+        s.Updater.Dispose();
+        string saved = File.ReadAllText(s.ConfigFile), newer = saved.Replace("\"Option\": \"Large\"", "\"Later\": 1, \"Option\": \"Large\"");
+        Assert.NotEqual(saved, newer);
+        File.WriteAllText(s.ConfigFile, newer);
+        s.Restart().Run();
+        Press(s);
+        s.Run();
+        Assert.False(HasMarker(s));
     }
 
     [Fact] // [EDGE-helio-redirect-19]
@@ -453,7 +470,72 @@ public partial class UpdaterTests
         Assert.True(HasMarker(s));
         Assert.Equal("2.0.0", s.VersionOf("Rose - by Solona"));
         Assert.Equal(["updated Rose - by Solona"], s.Notices.Said);
-        Assert.InRange(s.Sim.PlacesAsked(Hs), 1, 7);   // looked at once per wait, however often the button is pressed
+        Assert.InRange(s.Sim.PlacesAsked(Hs), 1, 14);   // looked at twice per wait, before and after the scan, however often the button is pressed
+    }
+
+    /// <summary>The pack is ready, and the scan of the folder is asked for but hasn't run.</summary>
+    private static Site AtTheScan()
+    {
+        var s = new Site { NotNow = "you are in combat" }.Publish("iris", V2()).Install(Copy(), Hs).Begin().Run();
+        s.Queue = [];
+        s.Run(5);
+        Assert.Empty(s.Queue);   // [EDGE-sources-49] nothing is read in combat
+        s.NotNow = null;
+        s.Run(5);
+        Assert.Single(s.Queue);
+        Assert.Equal((true, false), (HasMarker(s), s.Swap.Busy));
+        return s;
+    }
+
+    private static void RunQueue(Site s) { var work = s.Queue!; s.Queue = null; foreach (var w in work) w().GetAwaiter().GetResult(); }
+
+    [Theory] // [AC-sources-8] [EDGE-sources-48]
+    [InlineData(1)]
+    [InlineData(60)]
+    public void FirstScan_InTheBackground_HoweverLong(int seconds)
+    {
+        using var s = AtTheScan();
+        s.Now = s.Now.AddSeconds(seconds);
+        RunQueue(s);
+        s.Updater.Tick();
+        Assert.False(HasMarker(s));   // in the frame that got the answer
+        s.Run();
+        Assert.Equal("2.0.0", s.VersionOf(Hs));
+        Assert.Equal(["moved Iris"], s.Notices.Said);
+    }
+
+    [Fact] // [EDGE-sources-23]
+    public void JobGoneDuringScan_Ignored()
+    {
+        using var s = AtTheScan();
+        s.Updater.Choose(Hs, UpdateMode.Never);
+        s.Run(1);
+        RunQueue(s);
+        s.Run();
+        Assert.True(HasMarker(s));
+        Assert.Equal(Kept, s.View(Hs)!.Text);
+        Assert.Empty(s.Notices.Said);
+    }
+
+    [Fact] // [EDGE-sources-49]
+    public void NoScanDuringAnotherSwap()
+    {
+        const string rose = "Rose - by Solona", link = "https://solona.art/mods/rose/";
+        using var s = new Site().Publish("iris", V2()).Install(Copy(), Hs).Install(V1(rose, link));
+        Touch(s);
+        s.Begin().Run(112);
+        int asked = s.Sim.PlacesAsked(Hs);
+        s.Publish("rose", V2(rose, link));
+        s.Updater.CheckNow();
+        for (int i = 0; i < 40; i++)
+        {
+            s.Run(0.25);
+            if (s.Swap.Busy && s.Swap.Touching == null) Assert.Equal(asked, s.Sim.PlacesAsked(Hs));
+        }
+        Assert.True(s.Swap.Busy);   // past the two minutes, the other mod's swap still under way
+        Assert.True(HasMarker(s));
+        s.Run(60);
+        Assert.False(HasMarker(s));
     }
 
     [Fact] // [EDGE-helio-redirect-15]
@@ -471,7 +553,7 @@ public partial class UpdaterTests
         using var s = new Site().Publish("iris", V2()).Install(Copy(), Hs);
         Directory.CreateDirectory(Path.GetDirectoryName(s.ConfigFile)!);
         File.WriteAllText(s.ConfigFile, "{ broken");
-        s.Config = Configuration.Load(s.ConfigFile, ["solona.art"], _ => { });
+        s.Reload();
         s.Begin().Run();
         Assert.True(HasMarker(s));
         Assert.Equal((Ready, 0), (s.View(Hs)!.Text, s.Downloads));
@@ -482,13 +564,13 @@ public partial class UpdaterTests
     {
         using var t = new TempFolder();
         File.WriteAllText(t["hebe.json"], """{"Heliosphere":{"a":null,"b":{"Moved":true,"Held":null},"c":{"Held":{"x":null,"y":{"Pack":"p","Missing":null},"z":{"Missing":[null,{"Option":"o"},{"Group":"g"}]}}}}}""");
-        var c = Configuration.Load(t["hebe.json"], [], _ => { });
+        var c = Configuration.Parse(File.ReadAllBytes(t["hebe.json"]));
         Assert.Equal(["b", "c"], c.Heliosphere.Keys.Order());
         Assert.True(c.Heliosphere["b"].Moved);
         Assert.Empty(c.Heliosphere["c"].Held["y"].Missing);
         Assert.Equal([new LostChoice("g", null)], c.Heliosphere["c"].Held["z"].Missing);
         File.WriteAllText(t["hebe.json"], """{"Heliosphere":null}""");
-        Assert.Empty(Configuration.Load(t["hebe.json"], [], _ => { }).Heliosphere);
+        Assert.Empty(Configuration.Parse(File.ReadAllBytes(t["hebe.json"])).Heliosphere);
     }
 
     [Theory] // [EDGE-helio-redirect-18]
@@ -579,7 +661,8 @@ public partial class UpdaterTests
         s.Config.Save(s.ConfigFile);
         File.WriteAllBytes(journal, written);
         Copy().Folder(Path.Combine(s.Mods, Hs));
-        (s.Sim, s.Config) = (s.Sim.Restart(), Configuration.Load(s.ConfigFile, ["solona.art"], _ => { }));
+        s.Sim = s.Sim.Restart();
+        s.Reload();
         s.Http.Requests.Clear();
         s.Begin().Run();
         Assert.True(HasMarker(s));
@@ -596,7 +679,8 @@ public partial class UpdaterTests
         s.Updater.Dispose();
         s.Notices.Said.Clear();
         File.WriteAllBytes(journal, written);
-        (s.Sim, s.Config) = (s.Sim.Restart(), Configuration.Load(s.ConfigFile, ["solona.art"], _ => { }));
+        s.Sim = s.Sim.Restart();
+        s.Reload();
         s.Begin().Run();
         Assert.Equal(["moved Iris - by Solona"], s.Notices.Said);
     }

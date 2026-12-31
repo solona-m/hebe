@@ -44,6 +44,37 @@ public class ReadmeTests
 }
 
 [Trait("Speed", "Slow")]
+public class GetDalamudScriptTests
+{
+    private static int Run(TempFolder t, string sha)
+    {
+        // a file address, so nothing is downloaded
+        var psi = new ProcessStartInfo("powershell.exe") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(Repo.Root, "tools", "get-dalamud.ps1"), "-Folder", t["out"], "-Url", new Uri(t["in.zip"]).AbsoluteUri, "-Sha256", sha })
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync();
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) Assert.Contains("get-dalamud: hash", err.Result);
+        return p.ExitCode;
+    }
+
+    [Fact] // [AC-sources-12] [EDGE-sources-33]
+    public void WrongHash_Fails()
+    {
+        using var t = new TempFolder();
+        byte[] zip = PackBuilder.Raw(("Dalamud.dll", [1, 2, 3]));
+        File.WriteAllBytes(t["in.zip"], zip);
+        Assert.Equal(1, Run(t, new string('0', 64)));
+        Assert.False(Directory.Exists(t["out"]));
+        Assert.Equal(0, Run(t, PackBuilder.Sha(zip)));
+        Assert.True(File.Exists(Path.Combine(t["out"], "Dalamud.dll")));
+        Assert.False(File.Exists(t["out.zip"]));
+    }
+}
+
+[Trait("Speed", "Slow")]
 public class PackageCheckScriptTests : IDisposable
 {
     private readonly string dir = Directory.CreateTempSubdirectory("hebe-pkg-").FullName;
@@ -70,7 +101,7 @@ public class PackageCheckScriptTests : IDisposable
         return path;
     }
 
-    /// <summary>Runs the script the way a person or Windows PowerShell 5.1 would, with <c>-File</c> and no <c>-RepoRoot</c>.</summary>
+    /// <summary>As a person would run it: <c>-File</c>, no <c>-RepoRoot</c>.</summary>
     private static (int Code, string Err) RunFile(string script, string zip, string version)
     {
         var psi = new ProcessStartInfo("powershell.exe") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
@@ -135,6 +166,18 @@ public class PackageCheckScriptTests : IDisposable
         Assert.Equal(1, code);
         Assert.Contains("stray files", err);
         Assert.Contains(name, err);
+    }
+
+    [Fact] // [AC-sources-11] [EDGE-sources-34]
+    public void TestHarness_Fails()
+    {
+        string path = Path.Combine(dir, "harness.zip");
+        File.Copy(Zip(dll: false), path);
+        using (var z = ZipFile.Open(path, ZipArchiveMode.Update))
+        using (var s = z.CreateEntry("Hebe.dll").Open()) s.Write([0, 200, .. "Hebe.TestHarness"u8, 0]);
+        var (code, err) = Run(path, "2612.1.0.0");
+        Assert.Equal(1, code);
+        Assert.Contains("test harness", err);
     }
 
     [Fact] // [AC-hebe-core-12]

@@ -1,11 +1,12 @@
 using System.Collections.Concurrent;
-using Hebe.Sources;
+using Hebe.Core;
 
 namespace Hebe.Updates;
 
-/// <summary>Reads the mods' meta.json files, off the game thread, and again only when a file changed. Of Heliosphere's mods only Solona's own get in, as copies.</summary>
-public sealed class InstalledMods
+/// <summary>Reads the mods' meta.json files, off the game thread, and again only when one changed.</summary>
+public sealed class InstalledMods(UpdateSources sources)
 {
+    private readonly OtherManagers managers = new(sources);
     private readonly ConcurrentDictionary<string, (long Size, DateTime Written, InstalledMod Mod)> cache = new(StringComparer.Ordinal);
 
     public Dictionary<string, InstalledMod> Read(string modRoot, IReadOnlyCollection<string> folders)
@@ -17,7 +18,7 @@ public sealed class InstalledMods
             if (Workspace.IsLink(path)) continue;   // never swapped, so never offered
             // read every time: Heliosphere can take a mod over without touching its meta.json
             HeliosphereCopy? copy = null;
-            if (OtherManagers.HasMarker(path) && (copy = OtherManagers.SolonasCopy(path)) == null) continue;
+            if (OtherManagers.HasMarker(path) && (copy = managers.OwnCopy(path)) == null) continue;
             try
             {
                 var file = new FileInfo(Path.Combine(path, "meta.json"));
@@ -30,7 +31,7 @@ public sealed class InstalledMods
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
 
-            void Keep(InstalledMod mod) { if (copy != null || !OtherManagers.HasPrefix(path) || SolonaFeed.SlugOf(mod.Website) != null) found[folder] = mod with { Heliosphere = copy }; }
+            void Keep(InstalledMod mod) { if (copy != null || !OtherManagers.HasPrefix(path) || sources.ByWebsite(mod.Website) != null) found[folder] = mod with { Heliosphere = copy }; }
         }
         return found;
     }

@@ -32,6 +32,13 @@
     <Changelog Condition="'$(Changelog)' == ''"></Changelog>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(HebeTestHarness)' == 'true'">
+    <DefineConstants>$(DefineConstants);HEBE_TEST_HARNESS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(HebeTestHarness)' != 'true'">
+    <Compile Remove="TestHarness\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="images\icon.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

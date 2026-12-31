@@ -1,12 +1,9 @@
 using System.Globalization;
 using System.Text;
 
-namespace Hebe.Sources;
+namespace Hebe.Core;
 
-/// <summary>
-/// Cleans a name the way the feed's were: control, format and line-separator characters and lone surrogates out, then
-/// the spaces at either end. By Rune, never by char, so an emoji's two halves stay together. Lengths are in code points.
-/// </summary>
+/// <summary>Cleans a name as the feed does: no control, format or separator characters, trimmed. By Rune, so emoji stay whole.</summary>
 public static class FeedText
 {
     public static string Clean(string? text)

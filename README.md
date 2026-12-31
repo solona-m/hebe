@@ -44,6 +44,7 @@ To be told instead, choose **Notify only** in Penumbra's Settings, under Hebe. Y
 - `test` takes finished work, `main` is the release line. The README and the icon on `main` are shown by dl.solona.info.
 - A testing build: push a tag `testing-<n>`. A stable build: merge into `main`, then `git tag -a v<AssemblyVersion>` with the changelog as its message.
 - `PLUGINS_REPO_TOKEN` tells the plugin list about a release at once. Without it, the nightly sync finds the release.
+- A new site to update from is one class: see [ADR 0005](https://github.com/solona-m/hebe/blob/test/docs/adr/0005-update-sources.md).
 - Decisions are in [docs/adr](https://github.com/solona-m/hebe/tree/test/docs/adr), the design in
   [docs/design/updates.md](https://github.com/solona-m/hebe/blob/test/docs/design/updates.md).
 

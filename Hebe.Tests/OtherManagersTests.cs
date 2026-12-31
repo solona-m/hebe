@@ -1,5 +1,6 @@
-using Hebe.Tests.Support;
+using Hebe.Core;
 using Hebe.Updates;
+using Hebe.Tests.Support;
 using Xunit;
 
 namespace Hebe.Tests;
@@ -16,12 +17,12 @@ public class OtherManagersTests
             if (file != null) File.WriteAllText(Path.Combine(t[name], file), "not even json");
             return t[name];
         }
-        Assert.True(OtherManagers.IsManaged(Make("Code", "heliosphere.json")));
-        Assert.True(OtherManagers.IsManaged(Make("Code2", "Heliosphere.JSON")));
-        Assert.True(OtherManagers.IsManaged(Make("hs-code-1.0-abc")));
-        Assert.True(OtherManagers.IsManaged(Make("HS-Other")));
-        Assert.True(OtherManagers.IsManaged(t["missing"]));   // can't be read: hands off
-        Assert.False(OtherManagers.IsManaged(Make("Iris - by Solona", "meta.json")));
+        Assert.True(FakeSite.Managers.IsManaged(Make("Code", "heliosphere.json")));
+        Assert.True(FakeSite.Managers.IsManaged(Make("Code2", "Heliosphere.JSON")));
+        Assert.True(FakeSite.Managers.IsManaged(Make("hs-code-1.0-abc")));
+        Assert.True(FakeSite.Managers.IsManaged(Make("HS-Other")));
+        Assert.True(FakeSite.Managers.IsManaged(t["missing"]));   // can't be read: hands off
+        Assert.False(FakeSite.Managers.IsManaged(Make("Iris - by Solona", "meta.json")));
     }
 
     [Fact] // [EDGE-helio-redirect-5]
@@ -32,10 +33,10 @@ public class OtherManagersTests
         Directory.CreateDirectory(hs);
         Directory.CreateDirectory(marked);
         File.WriteAllText(Path.Combine(marked, "heliosphere.json"), "{}");
-        Assert.False(OtherManagers.IsManaged(hs, "https://solona.art/mods/iris/"));
-        Assert.True(OtherManagers.IsManaged(hs, "https://heliosphere.app/mod/abcd"));
-        Assert.True(OtherManagers.IsManaged(hs, ""));
-        Assert.True(OtherManagers.IsManaged(marked, "https://solona.art/mods/iris/"));
+        Assert.False(FakeSite.Managers.IsManaged(hs, "https://solona.art/mods/iris/"));
+        Assert.True(FakeSite.Managers.IsManaged(hs, "https://heliosphere.app/mod/abcd"));
+        Assert.True(FakeSite.Managers.IsManaged(hs, ""));
+        Assert.True(FakeSite.Managers.IsManaged(marked, "https://solona.art/mods/iris/"));
     }
 
     private static HeliosphereCopy? Copy(PackBuilder pack, Action<string>? change = null)
@@ -43,7 +44,7 @@ public class OtherManagersTests
         using var t = new TempFolder();
         pack.Folder(t["mod"]);
         change?.Invoke(t["mod"]);
-        return OtherManagers.SolonasCopy(t["mod"]);
+        return FakeSite.Managers.OwnCopy(t["mod"]);
     }
 
     [Fact] // [EDGE-helio-redirect-1]
@@ -52,7 +53,7 @@ public class OtherManagersTests
         var copy = Copy(new PackBuilder().FromHeliosphere(version: "1.2"))!;
         Assert.Equal((PackBuilder.IrisId, "Iris", "1.2"), (copy.Id, copy.Name, copy.Version));
         Assert.Equal(64, copy.MarkerSha.Length);
-        Assert.NotNull(Copy(new PackBuilder().FromHeliosphere(authorId: OtherManagers.SolonasAuthorId.ToUpperInvariant())));
+        Assert.NotNull(Copy(new PackBuilder().FromHeliosphere(authorId: PackBuilder.SolonasAuthorId.ToUpperInvariant())));
         Assert.Null(Copy(new PackBuilder().FromHeliosphere(authorId: "someone")));
         Assert.Null(Copy(new PackBuilder().FromHeliosphere(variant: "Bigger")));
         Assert.Null(Copy(new PackBuilder().FromHeliosphere(id: "")));

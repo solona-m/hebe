@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Hebe.Core;
+using Hebe.Updates;
 
 namespace Hebe.Tests.Support;
 
@@ -31,13 +33,13 @@ internal sealed class PackBuilder
     public const string IrisId = "11111111-2222-3333-4444-555555555555";
 
     /// <summary>A mod of Solona's as Heliosphere installs it: its names, its website and its marker file.</summary>
-    public PackBuilder FromHeliosphere(string name = "Iris", string? version = null, string id = IrisId, string authorId = Updates.OtherManagers.SolonasAuthorId, string variant = "Default")
+    public PackBuilder FromHeliosphere(string name = "Iris", string? version = null, string id = IrisId, string authorId = SolonasAuthorId, string variant = "Default")
     {
         (Name, Website) = ($"[HS] {name} (Default)", "https://heliosphere.app/mod/abcd");
         return File("heliosphere.json", Marker(name, version ?? Version, id, authorId, variant));
     }
 
-    public static string Marker(string name, string version, string id = IrisId, string authorId = Updates.OtherManagers.SolonasAuthorId, string variant = "Default") =>
+    public static string Marker(string name, string version, string id = IrisId, string authorId = SolonasAuthorId, string variant = "Default") =>
         new JsonObject { ["MetaVersion"] = 4, ["Id"] = id, ["Name"] = name, ["Author"] = "Solona", ["AuthorId"] = authorId, ["Version"] = version, ["Variant"] = variant }.ToJsonString();
 
     /// <summary>As packs were before format 4: each group in a file of its own.</summary>
@@ -97,6 +99,12 @@ internal sealed class PackBuilder
             foreach (var (name, data) in entries) Put(zip, name, data);
         return ms.ToArray();
     }
+
+    /// <summary>Her account on Heliosphere.</summary>
+    public const string SolonasAuthorId = "917b88b2-a25f-40e0-9abf-fcf2650abb1d";
+
+    /// <summary>For tests that only care about the pack's hash.</summary>
+    public static Offer Offer(string sha, string source = "solona.art") => new(source, "iris", "iris", "Iris", "Solona", "2.0.0", 1, sha, true, null);
 
     public static string Sha(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 
