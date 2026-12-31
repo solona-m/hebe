@@ -416,7 +416,7 @@ public sealed partial class Updater : IDisposable
             var seen = FolderScan.Of(ws.Mod(job.Folder), env.Now);
             Post(() => (job.Scan, job.Scanning) = (seen, false));
             return Task.CompletedTask;
-        }, () => job.Scanning = false);
+        }, () => (job.Scanning, job.Blocked, job.NextTry) = (false, true, env.Now() + Minute));
     }
 
     private bool WaitsForOthers(string folder)

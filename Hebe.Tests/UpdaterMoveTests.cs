@@ -268,6 +268,22 @@ public partial class UpdaterTests
         Assert.Empty(s.Config.Heliosphere[PackBuilder.IrisId].Held);
     }
 
+    [Fact] // [EDGE-sources-40]
+    public void UnknownFieldsInALostChoice_ButtonStillMoves()
+    {
+        using var s = new Site().Publish("iris", NoLarge()).Install(Copy(), Hs);
+        Large(s);
+        s.Begin().Run();
+        s.Updater.Dispose();
+        string saved = File.ReadAllText(s.ConfigFile), newer = saved.Replace("\"Option\": \"Large\"", "\"Later\": 1, \"Option\": \"Large\"");
+        Assert.NotEqual(saved, newer);
+        File.WriteAllText(s.ConfigFile, newer);
+        s.Restart().Run();
+        Press(s);
+        s.Run();
+        Assert.False(HasMarker(s));
+    }
+
     [Fact] // [EDGE-helio-redirect-19]
     public void UnchosenOptionMissing_StillMoves()
     {

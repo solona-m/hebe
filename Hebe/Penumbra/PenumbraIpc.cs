@@ -3,7 +3,7 @@ using Dalamud.Plugin.Ipc;
 
 namespace Hebe.Penumbra;
 
-/// <summary>Penumbra over IPC, by label. The mod's name is passed empty: Penumbra would fall back to a mod of that name. Game thread only.</summary>
+/// <summary>Penumbra over IPC, by label. The mod's name is passed empty: Penumbra would fall back to a mod of that name. Penumbra may be absent when this is made. Game thread only.</summary>
 public sealed class PenumbraIpc : IPenumbra, IDisposable
 {
     public const int Breaking = 5, Features = 17;

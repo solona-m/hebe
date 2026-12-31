@@ -41,7 +41,8 @@ public sealed class HarnessTests : IDisposable
     private DateTime now = new(2037, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     private string token = "";
     private int port;
-    private bool frozen, loggedIn = true;
+    private bool frozen, loggedIn = true, gameThread = true;
+    private readonly List<string> said = [];
 
     private string Config => temp["config"];
     private string Mods => temp["mods"];
@@ -67,7 +68,7 @@ public sealed class HarnessTests : IDisposable
         pictures = new Pictures(sources, Path.Combine(Config, "pictures"), () => now, Background, harness.Log);
         sim.Deleted += updater.ModDeleted;
         sim.Added += updater.ModAdded;
-        harness.Start(updater, store, pictures, new HarnessGame(() => true, _ => { }, () => { }, f => { Directory.Delete(Path.Combine(Mods, f), true); sim.Reload(f); }, () => Task.FromResult(QaPicture.Jpeg)));
+        harness.Start(updater, store, pictures, new HarnessGame(() => true, _ => { }, () => { }, f => { Directory.Delete(Path.Combine(Mods, f), true); sim.Reload(f); }, () => Task.FromResult(QaPicture.Jpeg), () => gameThread, said.Add));
         var session = JsonNode.Parse(File.ReadAllText(Path.Combine(Config, Harness.SessionFile)))!;
         (port, token) = (session["port"]!.GetValue<int>(), session["token"]!.GetValue<string>());
         return Run(3);
@@ -121,7 +122,7 @@ public sealed class HarnessTests : IDisposable
         sim.Add(Real);
     }
 
-    [Theory] // [AC-sources-11]
+    [Theory] // [AC-sources-11] [EDGE-sources-32]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void Off_WithoutDevOrMarker(bool dev, bool marker)
@@ -244,7 +245,7 @@ public sealed class HarnessTests : IDisposable
         Assert.Equal("qa-two/lamp", Mod()["record"]!["confirmedKey"]!.GetValue<string>());
     }
 
-    [Fact] // [AC-sources-10]
+    [Fact] // [AC-sources-10] [EDGE-sources-28]
     public void RealModsAndSites_403()
     {
         InstallReal();
@@ -302,7 +303,10 @@ public sealed class HarnessTests : IDisposable
         loggedIn = false;   // no check comes that would start it
         now = now.AddHours(25);
         Assert.Equal(1, Get("/state")["realModsDue"]!.GetValue<int>());
-        Assert.Equal("real-mods-due", Refusal("/click", new { action = "check", source = "qa-one" }, 409));
+        foreach (var action in new[] { "check", "source-mode", "update", "confirm", "accept-author", "ask-again", "choose" })
+            Assert.Equal("real-mods-due", Refusal("/click", new { action, source = "qa-one", folder = Lamp }, 409));
+        Assert.Equal("real-mods-due", Refusal("/qa/mod", new { folder = Lamp, version = "1" }, 409));
+        Assert.Equal("real-mods-due", Refusal("/qa/publish", new { site = "qa-one", slug = "lamp", name = Lamp, version = "1" }, 409));
     }
 
     [Fact] // [AC-sources-10]
@@ -355,6 +359,131 @@ public sealed class HarnessTests : IDisposable
         Start().Run(3);
         Assert.False(Directory.Exists(Path.Combine(Mods, Lamp)));
         AssertClean();
+    }
+
+    private string Ledger => Path.Combine(Config, "test-harness.ledger.json");
+
+    [Fact] // [EDGE-sources-29]
+    public void Leftovers_OnlyFromTheLedger()
+    {
+        InstallReal();
+        new PackBuilder { Name = Lamp }.Folder(Path.Combine(Mods, Lamp));
+        sim.Add(Lamp);
+        File.WriteAllText(Ledger, System.Text.Json.JsonSerializer.Serialize(new { Root = Mods, Mods = new[] { Real, null, "Hebe QA /../" + Real, Lamp } }));
+        Start();
+        Assert.Equal([Real], sim.Mods().Keys);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(Mods, Real, "a.txt")));
+        Assert.False(File.Exists(Ledger));
+    }
+
+    [Fact] // [EDGE-sources-29]
+    public void LeftoversOfAnotherModFolder_Stay()
+    {
+        new PackBuilder { Name = Lamp }.Folder(Path.Combine(Mods, Lamp));
+        sim.Add(Lamp);
+        File.WriteAllText(Ledger, System.Text.Json.JsonSerializer.Serialize(new { Root = @"X:\other", Mods = new[] { Lamp } }));
+        Start();
+        Assert.Equal([Lamp], sim.Mods().Keys);
+        Assert.Contains(Lamp, File.ReadAllText(Ledger));
+    }
+
+    [Fact] // [EDGE-sources-30]
+    public void DuringASwap_NothingIsPutBack()
+    {
+        Start().MakeLamp();
+        Post("/click", new { action = "update", folder = Lamp });
+        for (int i = 0; i < 400 && !Get("/state")["busy"]!.GetValue<bool>(); i++) { Frame(); now = now.AddMilliseconds(50); }
+        Assert.Equal("busy", Refusal("/qa/put-back", new { }, 409));
+        harness.Dispose();
+        Assert.Contains(Lamp, File.ReadAllText(Ledger));
+        updater.Dispose();
+        Start().Run(30);
+        Assert.Empty(sim.Mods());
+        AssertClean();
+    }
+
+    [Fact] // [EDGE-sources-30]
+    public void UnloadOffTheGameThread_LeftToTheNextStart()
+    {
+        Start().MakeLamp();
+        gameThread = false;
+        harness.Dispose();
+        Assert.Equal([Lamp], sim.Mods().Keys);
+        Assert.Contains(Lamp, File.ReadAllText(Ledger));
+        gameThread = true;
+    }
+
+    [Fact] // [AC-sources-10]
+    public void FailedSave_KeepsTheNames()
+    {
+        Start().MakeLamp();
+        using (File.Open(Path.Combine(Config, "hebe.json"), FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read)) harness.Dispose();
+        Assert.Contains(Lamp, File.ReadAllText(Ledger));
+        updater.Dispose();
+        Start();
+        AssertClean();
+    }
+
+    [Fact] // [AC-sources-10]
+    public void SettingsNotLoaded_NothingIsPutBack()
+    {
+        Start().MakeLamp();
+        gameThread = false;   // a crash, as far as the harness goes
+        harness.Dispose();
+        updater.Dispose();
+        gameThread = true;
+        using (File.Open(Path.Combine(Config, "hebe.json"), FileMode.Open, FileAccess.Read, FileShare.None)) { Start(); harness.Dispose(); }
+        Assert.Equal([Lamp], sim.Mods().Keys);
+        Assert.Contains(Lamp, File.ReadAllText(Ledger));
+    }
+
+    [Fact] // [AC-sources-10]
+    public void LockedLedger_NeverThrows()
+    {
+        Start().MakeLamp();
+        using (File.Open(Ledger, FileMode.Open, FileAccess.Read, FileShare.None)) harness.Dispose();
+        Assert.Contains("couldn't be removed", said[^1]);
+    }
+
+    [Fact] // [EDGE-sources-31]
+    public void NoPenumbra_503()
+    {
+        Start().MakeLamp();
+        sim.Usable = false;
+        Assert.Equal("no-penumbra", Refusal("/qa/settings", new { folder = Lamp, collection = sim.A.Id, enabled = true }, 503));
+        Assert.Equal("no-penumbra", Refusal("/qa/place", new { folder = Lamp, name = "Hebe QA Other" }, 503));
+        Assert.Equal("no-penumbra", Refusal("/qa/mod", new { folder = "Hebe QA Other", version = "1" }, 503));
+        Assert.Equal(503, Send(HttpMethod.Get, "/penumbra?folder=x").Status);
+        Assert.False(Get("/health")["penumbra"]!.GetValue<bool>());
+        sim.Usable = true;
+    }
+
+    [Fact] // [EDGE-sources-27]
+    public async Task StalledClients_AreDropped()
+    {
+        using var server = new HarnessServer(_ => throw new IOException("no file"), "t", TimeSpan.FromMilliseconds(300));
+        server.Start();
+        var idle = Enumerable.Range(0, HarnessServer.MaxConnections).Select(_ => new TcpClient("127.0.0.1", server.Port)).ToList();
+        using var r = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{server.Port}/");
+        r.Headers.Authorization = new("Bearer", "t");
+        using var answer = await http.SendAsync(r).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(HttpStatusCode.InternalServerError, answer.StatusCode);   // also when the work fails on a file
+        idle.ForEach(c => c.Dispose());
+    }
+
+    [Fact] // [AC-sources-3]
+    public async Task QaSite_KeepsToTheContract()
+    {
+        using var site = new QaSite("qa-one", _ => true);
+        var linked = new InstalledMod(Lamp, Lamp, "Hebe QA", "1.0", site.LinkOf("lamp"));
+        Assert.IsType<MatchResult.None>(site.Match(linked, null));
+        site.Publish("lamp", new QaPack(Lamp, "Hebe QA", "2.0", "", []), true, true);
+        await site.Refresh(default);
+        var offer = Assert.IsType<MatchResult.Found>(site.Match(linked, null)).Offer;
+        Assert.True(SourceId.IsValid(site.Id) && !site.Recognises("https://example.com/") && !site.Recognises(null));
+        Assert.Equal((site.Id, "qa-one/lamp", site.Id), (offer.Source, offer.Key, offer.Picture!.Source));
+        foreach (var address in new[] { offer.Page!, offer.Picture.Address }) Assert.True(HttpFetcher.IsSafe(new Uri(address), ["qa-one.invalid"]), address);
+        Assert.Equal(UpdateMode.NotifyOnly, ((IUpdateSource)site).DefaultMode);
     }
 
     public void Dispose()

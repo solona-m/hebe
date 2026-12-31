@@ -67,7 +67,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi += penumbra.OpenSettings;
 #if HEBE_TEST_HARNESS
         harness?.Start(updater, store, pictures, new TestHarness.HarnessGame(() => ClientState.IsLoggedIn, penumbra.OpenMod, penumbra.OpenSettings,
-            f => PluginInterface.GetIpcSubscriber<string, string, int>("Penumbra.DeleteMod.V5").InvokeFunc(f, ""), () => TestHarness.Screenshot.Take(Textures, Readback)));
+            f => PluginInterface.GetIpcSubscriber<string, string, int>("Penumbra.DeleteMod.V5").InvokeFunc(f, ""), () => TestHarness.Screenshot.Take(Textures, Readback), () => Framework.IsInFrameworkUpdateThread, say));
 #endif
         Framework.Update += OnUpdate;
     }

@@ -168,7 +168,7 @@ public class PackageCheckScriptTests : IDisposable
         Assert.Contains(name, err);
     }
 
-    [Fact] // [AC-sources-11]
+    [Fact] // [AC-sources-11] [EDGE-sources-34]
     public void TestHarness_Fails()
     {
         string path = Path.Combine(dir, "harness.zip");

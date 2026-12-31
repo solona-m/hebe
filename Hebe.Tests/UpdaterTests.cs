@@ -173,6 +173,16 @@ public partial class UpdaterTests
     private static PackBuilder V1(string name = Iris, string site = "https://solona.art/mods/iris/") => new PackBuilder { Name = name, Website = site }.Group("Size", "Single", 0, "Small", "Large").File("a.txt", "1");
     private static PackBuilder V2(string name = Iris, string site = "https://solona.art/mods/iris/") => new PackBuilder { Name = name, Website = site, Version = "2.0.0" }.Group("Size", "Single", 0, "Tiny", "Small", "Large").File("a.txt", "2");
 
+    [Fact] // [EDGE-sources-6]
+    public void SwapBegunByAnOlderHebe_IsSolonaArts()
+    {
+        using var s = new Site().Publish("iris", V2()).Install(V2());
+        string sha = PackBuilder.Sha(s.Packs["iris"]);
+        new SwapJournal(s.Temp[@"config\journal.json"]).Save(new SwapRecord(s.Mods, Iris, SwapStage.Swapped, sha, Iris, "2.0.0", Iris, true, []));
+        s.Begin().Run();
+        Assert.Equal(("solona.art", sha), (s.Config.Mods[Iris].Source, s.Config.Mods[Iris].InstalledSha));
+    }
+
     [Fact] // [AC-hebe-core-1]
     public void FreshInstall_UpdatesByItself()
     {

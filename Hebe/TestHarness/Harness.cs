@@ -10,7 +10,7 @@ using Hebe.Updates;
 namespace Hebe.TestHarness;
 
 /// <summary>What the harness needs of the game and of Penumbra beyond what Hebe itself uses.</summary>
-internal sealed record HarnessGame(Func<bool> LoggedIn, Action<string> OpenMod, Action OpenSettings, Action<string> DeleteMod, Func<Task<byte[]>> Screenshot);
+internal sealed record HarnessGame(Func<bool> LoggedIn, Action<string> OpenMod, Action OpenSettings, Action<string> DeleteMod, Func<Task<byte[]>> Screenshot, Func<bool> OnGameThread, Action<string> Say);
 
 /// <summary>Lets a test client on this computer press Hebe's buttons and read its state (ADR 0006). Never acts on a mod it didn't make.</summary>
 internal sealed class Harness : IDisposable
@@ -29,6 +29,7 @@ internal sealed class Harness : IDisposable
     private Pictures pictures = null!;
     private HarnessGame game = null!;
     private HarnessServer? server;
+    private DateTime nextLeftovers;
 
     private Harness(string folder, bool withSites, TimeSpan? gameLimit)
     {
@@ -68,16 +69,29 @@ internal sealed class Harness : IDisposable
     public void Tick()
     {
         gameThread.Tick();
-        if (qa.Leftovers && penumbra.Usable && updater.Snapshot() is { Loaded: true, Recovered: true, Busy: false })
-            Log("Leftovers of an earlier session: " + JsonSerializer.Serialize(PutBack()));
+        if (!qa.Leftovers || DateTime.UtcNow < nextLeftovers || !penumbra.Usable || NotReady != null) return;
+        nextLeftovers = DateTime.UtcNow.AddSeconds(10);
+        TryPutBack();
     }
 
-    /// <summary>Before the updater goes. During a swap everything is left to the next start, which finishes the swap first.</summary>
+    /// <summary>Before the updater goes. What can't be put back now is left to the next start.</summary>
     public void Dispose()
     {
         server?.Dispose();
-        try { File.Delete(Path.Combine(folder, SessionFile)); } catch (IOException) { }
-        if (qa != null && !updater.Snapshot().Busy) PutBack();
+        try { File.Delete(Path.Combine(folder, SessionFile)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (qa == null) return;
+        if (!game.OnGameThread() || NotReady != null) game.Say("Test harness: its mods are removed at the next start.");
+        else TryPutBack();
+    }
+
+    /// <summary>Why nothing may be put back now.</summary>
+    private string? NotReady => updater.Snapshot() switch { { Busy: true } => "busy", { Loaded: true, Recovered: true } => null, _ => "not-ready" };
+
+    /// <summary>Never throws: the plugin's own clean-up comes after it.</summary>
+    private void TryPutBack()
+    {
+        try { game.Say("Test harness, put back: " + JsonSerializer.Serialize(PutBack())); }
+        catch (Exception e) when (e is not OutOfMemoryException) { game.Say($"Test harness: its mods couldn't be removed. {e.Message}"); }
     }
 
     private object PutBack()
@@ -109,11 +123,7 @@ internal sealed class Harness : IDisposable
             ("POST", "/qa/place") => Changing(Body<PlaceBody>(r), SetPlace),
             ("POST", "/qa/fault") => Changing(Body<FaultBody>(r), Fault),
             ("POST", "/qa/put-back") => () =>
-            {
-                var s = updater.Snapshot();
-                if (s.Busy) throw new Refused(409, "busy", "a mod is being swapped");
-                return !s.Loaded || !s.Recovered ? throw new Refused(409, "not-ready", "Hebe is still starting") : PutBack();
-            },
+NotReady is { } why ? throw new Refused(409, why, "a mod is being swapped, or Hebe is still starting") : PutBack(),
             _ => throw new Refused(404, "no-route", "there is no such route"),
         };
         return Response.Json(await gameThread.Run(work).ConfigureAwait(false));
@@ -158,6 +168,9 @@ internal sealed class Harness : IDisposable
         if (due > 0) throw new Refused(409, "real-mods-due", $"{due} real mods would update by themselves now; wait, or reload the plugin");
     }
 
+    /// <summary>For everything that asks Penumbra.</summary>
+    private FaultyPenumbra Live => penumbra.Usable ? penumbra : throw new Refused(503, "no-penumbra", "Penumbra isn't running");
+
     private static object Queued => new { queued = true };
 
     // ---- reading
@@ -188,8 +201,7 @@ internal sealed class Harness : IDisposable
 
     private object InPenumbra(string folder)
     {
-        if (!penumbra.Usable) throw new Refused(503, "no-penumbra", "Penumbra isn't running");
-        if (!penumbra.Mods().TryGetValue(folder, out var name)) return new { listed = false };
+        if (!Live.Mods().TryGetValue(folder, out var name)) return new { listed = false };
         var meta = PackMeta.OfFolder(Path.Combine(penumbra.ModRoot()!, folder));
         return new
         {
@@ -259,7 +271,7 @@ internal sealed class Harness : IDisposable
     private object SetSettings(SettingsBody b)
     {
         string folder = QaMod(b.Folder);
-        if (!penumbra.Collections().Contains(b.Collection)) throw new Refused(404, "no-collection", "there is no such collection");
+        if (!Live.Collections().Contains(b.Collection)) throw new Refused(404, "no-collection", "there is no such collection");
         penumbra.SetEnabled(b.Collection, folder, b.Enabled);
         penumbra.SetPriority(b.Collection, folder, b.Priority);
         foreach (var (group, options) in b.Options ?? []) penumbra.SetOptions(b.Collection, folder, group, options);
@@ -268,7 +280,7 @@ internal sealed class Harness : IDisposable
 
     private object SetPlace(PlaceBody b)
     {
-        string folder = QaMod(b.Folder), name = Named(b.Name), place = penumbra.ListPlace(folder);
+        string folder = QaMod(b.Folder), name = Named(b.Name), place = Live.ListPlace(folder);
         string to = place[..(place.LastIndexOf('/') + 1)] + name;
         return penumbra.SetListPlace(folder, to) ? new { place = to } : throw new Refused(409, "refused", "Penumbra refused the name");
     }

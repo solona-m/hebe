@@ -81,10 +81,9 @@ internal sealed class HarnessServer(Func<Request, Task<Response>> handle, string
             }
             if (request == null) return;
             Check(request, client.Client.RemoteEndPoint as IPEndPoint);
-            response = await handle(request).ConfigureAwait(false);
+            response = await Answer(request).ConfigureAwait(false);
         }
         catch (Refused r) { response = r.Response; }
-        catch (Exception e) when (e is not (OperationCanceledException or IOException or SocketException)) { response = Response.Error(500, "failed", e.Message); }
 
         string head = $"HTTP/1.1 {response.Status} {(HttpStatusCode)response.Status}\r\nContent-Type: {response.ContentType}\r\nContent-Length: {response.Body.Length}\r\n"
                       + "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n";
@@ -101,6 +100,12 @@ internal sealed class HarnessServer(Func<Request, Task<Response>> handle, string
             if (n == 0) break;
             total += n;
         }
+    }
+
+    private async Task<Response> Answer(Request request)
+    {
+        try { return await handle(request).ConfigureAwait(false); }
+        catch (Exception e) when (e is not Refused) { return Response.Error(500, "failed", e.Message); }
     }
 
     /// <summary>In this order, so a browser is refused for being one before its token is looked at.</summary>

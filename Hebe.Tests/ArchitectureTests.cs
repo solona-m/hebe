@@ -52,6 +52,13 @@ public class ArchitectureTests
     }
 
     [Fact] // [AC-sources-11]
+    public void ReleaseBuildsHaveNoTestHarness()
+    {
+        bool released = new[] { "CI", "GITHUB_ACTIONS" }.Any(v => Environment.GetEnvironmentVariable(v) == "true");
+        Assert.Equal(!released, CodeUse.Hebe.GetTypes().Any(t => t.Namespace == Harness));
+    }
+
+    [Fact] // [AC-sources-11]
     public void OnlyPluginUsesTheTestHarness() =>
         Assert.Empty(from use in CodeUse.Uses
                      let user = CodeUse.Outer(use.By)

@@ -1,6 +1,6 @@
 name: Testing Release
 
-# A prerelease, never "Latest", from a tag testing-<n>. Guards: docs/adr/0001, pinned by WorkflowTests.
+# A prerelease, never "Latest", from a tag testing-<n>, the only shape dl.solona.info serves. Guards: docs/adr/0001, pinned by WorkflowTests.
 on:
   push:
     tags:

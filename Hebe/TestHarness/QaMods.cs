@@ -12,6 +12,8 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
 {
     private sealed class Ledger
     {
+        /// <summary>Penumbra's mod folder at the time.</summary>
+        public string? Root { get; set; }
         public List<string> Mods { get; set; } = [];
         /// <summary>The pictures setting from before, from the first change on.</summary>
         public bool? ShowPictures { get; set; }
@@ -56,6 +58,9 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
     {
         string target = Target(folder);
         if (Directory.Exists(target) || File.Exists(target) || penumbra.Mods().Keys.Contains(folder, StringComparer.OrdinalIgnoreCase)) throw new Refused(409, "exists", "there is such a folder already");
+        string root = Path.GetDirectoryName(target)!;
+        if (ledger.Mods.Count > 0 && ledger.Root != root) throw new Refused(409, "other-folder", "Penumbra's mod folder has changed; put back first");
+        ledger.Root = root;
         ledger.Mods.Add(folder);
         Save();
         pack.WriteTo(target);
@@ -75,6 +80,7 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
             try
             {
                 string target = Target(folder);
+                if (ledger.Root != Path.GetDirectoryName(target)) { left.Add((folder, "in another mod folder: " + ledger.Root)); continue; }
                 if (penumbra.Mods().ContainsKey(folder))
                 {
                     // Penumbra keeps a deleted mod's settings
@@ -95,8 +101,8 @@ internal sealed partial class QaMods(string configFolder, IPenumbra penumbra, Ac
         foreach (var folder in removed) store.Current.Mods.Remove(folder);
         foreach (var site in sites) store.Current.SourceModes.Remove(site);
         if (ledger.ShowPictures is { } shown) store.Current.HidePictures = !shown;
-        if (!store.SaveNow()) left.Add(("hebe.json", "couldn't be saved"));
-        ledger.Mods.RemoveAll(removed.Contains);
+        // without the save the names stay, so that the records go next time
+        if (store.SaveNow()) ledger.Mods.RemoveAll(removed.Contains); else left.Add(("hebe.json", "couldn't be saved"));
         if (left.Count == 0) { ledger = new(); mods = []; File.Delete(file); } else Save();
         Leftovers = false;
         return (removed, left);
