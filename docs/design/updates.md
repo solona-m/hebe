@@ -55,4 +55,5 @@ button ships.
     picture. Clicking it does nothing. After Update it goes.
 22. With and without it, the picture and the tabs sit in the same place. Narrow the window slowly: it stays inside the picture or goes,
     and nothing flickers. Try a larger font or UI scale.
-23. A picture opened for the first time gets it together with the picture, not before. A mod set to Never has none.
+23. A picture opened for the first time gets it together with the picture, not before. A mod set to Never has none,
+    nor has one that still asks whether it is the site's.
