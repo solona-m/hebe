@@ -10,8 +10,8 @@
 - `testing-<n>` makes a prerelease. `v<AssemblyVersion>` makes a stable one, only from `main` and only with an annotated tag.
 - Versions are `yyMM.<commit count>`.
 - `https://dl.solona.info/hebe/<tag>/latest.zip` hands out the release; `/hebe` and `/hebe/icon.png` come from `main`.
-- Hebe is listed in `solona-m/plugins` only after the checks in the game pass (see `docs/design/updates.md`), first as testing only: an
-  updater that replaces folders by itself must not reach everyone unproven.
+- Hebe is listed in `solona-m/plugins` for everyone from its first release, a stable one (the owner's decision, 2026-12-30, after trying
+  it in the game). It was planned as testing only until every check in `docs/design/updates.md` had passed.
 
 ## Consequences
 
