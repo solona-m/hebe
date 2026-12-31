@@ -48,14 +48,16 @@ public class GetDalamudScriptTests
 {
     private static int Run(TempFolder t, string sha)
     {
-        // a file address, so nothing is downloaded
+        // called as the workflows call it: without an exit code of its own, the step would end there. A file address, so nothing is downloaded.
+        string step = $"& '{Path.Combine(Repo.Root, "tools", "get-dalamud.ps1")}' -Folder '{t["out"]}' -Url '{new Uri(t["in.zip"]).AbsoluteUri}' -Sha256 {sha}\nif ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n'went on'";
         var psi = new ProcessStartInfo("powershell.exe") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
-        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(Repo.Root, "tools", "get-dalamud.ps1"), "-Folder", t["out"], "-Url", new Uri(t["in.zip"]).AbsoluteUri, "-Sha256", sha })
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", step })
             psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();
-        p.StandardOutput.ReadToEnd();
+        string said = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
+        Assert.Equal(p.ExitCode == 0, said.Contains("went on"));
         if (p.ExitCode != 0) Assert.Contains("get-dalamud: hash", err.Result);
         return p.ExitCode;
     }

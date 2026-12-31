@@ -22,3 +22,4 @@ if ($found -ne $Sha256) {
 Expand-Archive -LiteralPath $zip -DestinationPath $Folder
 Remove-Item -LiteralPath $zip
 Write-Host "get-dalamud: OK - $Folder"
+exit 0   # callers check $LASTEXITCODE, which a script does not set by itself
